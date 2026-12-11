@@ -1,3 +1,6 @@
+# WARNING: Massive AI Slop
+_although it works for private occasions i guess_
+
 # Beamline
 
 DMX lighting console & 3D visualizer built with **Tauri v2**, **Rust**, **React**, **TypeScript**, and **Vite**.
