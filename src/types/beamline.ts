@@ -202,6 +202,17 @@ export interface OutputConfig {
   enabled: boolean;
 }
 
+export interface ProjectSummary {
+  id: string;
+  name: string;
+  directory: string;
+  fixtureCount: number;
+  bpm: number;
+  isActive: boolean;
+}
+
+export type ProjectTemplate = "default_rig" | "empty" | "duplicate";
+
 export interface EngineSnapshot {
   project: Project;
   projectDir: string;

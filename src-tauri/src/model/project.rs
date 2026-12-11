@@ -52,6 +52,24 @@ struct VersionedStage {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct ProjectSummary {
+    pub id: String,
+    pub name: String,
+    pub directory: String,
+    pub fixture_count: usize,
+    pub bpm: f32,
+    pub is_active: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectBundle {
+    pub schema_version: u32,
+    pub project: Project,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Project {
     pub meta: ProjectMeta,
     pub fixtures: Vec<FixtureProfile>,
@@ -346,11 +364,153 @@ impl Project {
         }
     }
 
-    pub fn default_directory() -> PathBuf {
+    pub fn data_root() -> PathBuf {
         dirs::data_local_dir()
             .unwrap_or_else(|| PathBuf::from("."))
             .join("beamline")
-            .join("default-project")
+    }
+
+    pub fn projects_root() -> PathBuf {
+        Self::data_root().join("projects")
+    }
+
+    pub fn default_directory() -> PathBuf {
+        Self::data_root().join("default-project")
+    }
+
+    /// Returns the last active project directory if it still exists, otherwise `default_directory()`.
+    pub fn last_project_dir() -> PathBuf {
+        let marker = Self::data_root().join("last_project.txt");
+        if let Ok(raw) = fs::read_to_string(&marker) {
+            let candidate = PathBuf::from(raw.trim());
+            if candidate.join("project.json").is_file() {
+                return candidate;
+            }
+        }
+        Self::default_directory()
+    }
+
+    /// Persist the path of the active project so Beamline reopens it on next launch.
+    pub fn remember_last_project(dir: &Path) {
+        let root = Self::data_root();
+        let _ = fs::create_dir_all(&root);
+        let _ = fs::write(root.join("last_project.txt"), dir.to_string_lossy().as_bytes());
+    }
+
+    /// Create an empty venue project with all built-in fixtures ready to patch.
+    pub fn empty_stage(name: String) -> Self {
+        let mut base = Self::default_mvp();
+        base.meta.name = if name.trim().is_empty() {
+            "Neues Projekt".to_string()
+        } else {
+            name.trim().to_string()
+        };
+        base.patch.clear();
+        base
+    }
+
+    /// Allocate a unique project folder under `projects/<slug>`.
+    pub fn allocate_project_dir(name: &str) -> PathBuf {
+        let root = Self::projects_root();
+        let slug = slugify_project_id(name);
+        let first = root.join(&slug);
+        if !first.exists() {
+            return first;
+        }
+        for idx in 2..1000 {
+            let candidate = root.join(format!("{slug}-{idx}"));
+            if !candidate.exists() {
+                return candidate;
+            }
+        }
+        root.join(format!("{slug}-{}", uuid::Uuid::new_v4()))
+    }
+
+    /// List all saved projects across `default-project` and `projects/*`, marking the active one.
+    pub fn list_projects(active_dir: &Path, active_project: &Project) -> Vec<ProjectSummary> {
+        let mut dirs_to_scan: Vec<PathBuf> = Vec::new();
+
+        let default_dir = Self::default_directory();
+        if default_dir.join("project.json").is_file() || same_path(&default_dir, active_dir) {
+            dirs_to_scan.push(default_dir);
+        }
+
+        let projects_root = Self::projects_root();
+        if let Ok(entries) = fs::read_dir(&projects_root) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() && p.join("project.json").is_file() {
+                    if !dirs_to_scan.iter().any(|existing| same_path(existing, &p)) {
+                        dirs_to_scan.push(p);
+                    }
+                }
+            }
+        }
+
+        if !dirs_to_scan.iter().any(|existing| same_path(existing, active_dir)) {
+            dirs_to_scan.push(active_dir.to_path_buf());
+        }
+
+        let mut summaries = Vec::new();
+        for dir in dirs_to_scan {
+            let is_active = same_path(&dir, active_dir);
+            let id = dir
+                .file_name()
+                .map(|s| s.to_string_lossy().to_string())
+                .unwrap_or_else(|| "project".to_string());
+
+            if is_active {
+                summaries.push(ProjectSummary {
+                    id,
+                    name: active_project.meta.name.clone(),
+                    directory: dir.to_string_lossy().to_string(),
+                    fixture_count: active_project.patch.len(),
+                    bpm: active_project.meta.bpm,
+                    is_active: true,
+                });
+                continue;
+            }
+
+            if let Ok(meta) = read_json::<ProjectMeta>(&dir.join("project.json")) {
+                let fixture_count = read_json::<VersionedList<PatchEntry>>(&dir.join("patch.json"))
+                    .map(|list| list.items.len())
+                    .unwrap_or(0);
+                summaries.push(ProjectSummary {
+                    id,
+                    name: meta.name,
+                    directory: dir.to_string_lossy().to_string(),
+                    fixture_count,
+                    bpm: meta.bpm,
+                    is_active: false,
+                });
+            }
+        }
+
+        summaries.sort_by(|a, b| {
+            b.is_active
+                .cmp(&a.is_active)
+                .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        });
+        summaries
+    }
+
+    /// Export the entire project into a single portable `.beamline.json` string.
+    pub fn export_bundle_json(&self) -> Result<String, ProjectError> {
+        let bundle = ProjectBundle {
+            schema_version: PROJECT_SCHEMA_VERSION,
+            project: self.clone(),
+        };
+        Ok(serde_json::to_string_pretty(&bundle)?)
+    }
+
+    /// Import a project from either a wrapped `ProjectBundle` JSON or a raw `Project` JSON.
+    pub fn import_bundle_json(raw: &str) -> Result<Self, ProjectError> {
+        let mut project = match serde_json::from_str::<ProjectBundle>(raw) {
+            Ok(bundle) => bundle.project,
+            Err(_) => serde_json::from_str::<Project>(raw)?,
+        };
+        project.ensure_builtin_fixtures();
+        Ok(project)
     }
 
     /// Ensure all built-in fixture profiles exist in this project's library.
@@ -444,6 +604,37 @@ impl Project {
     }
 }
 
+pub fn slugify_project_id(name: &str) -> String {
+    let mut out = String::new();
+    let mut last_dash = false;
+    for ch in name.trim().chars() {
+        let lower = ch.to_ascii_lowercase();
+        if lower.is_ascii_alphanumeric() {
+            out.push(lower);
+            last_dash = false;
+        } else if !last_dash && !out.is_empty() {
+            out.push('-');
+            last_dash = true;
+        }
+    }
+    let trimmed = out.trim_matches('-').to_string();
+    if trimmed.is_empty() {
+        "project".to_string()
+    } else {
+        trimmed
+    }
+}
+
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (fs::canonicalize(a), fs::canonicalize(b)) {
+        (Ok(ca), Ok(cb)) => ca == cb,
+        _ => false,
+    }
+}
+
 fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), ProjectError> {
     let pretty = serde_json::to_string_pretty(value)?;
     fs::write(path, pretty)?;
@@ -475,5 +666,22 @@ mod tests {
         assert_eq!(loaded.fixtures.len(), 6);
         assert_eq!(loaded.patch.len(), 12);
         let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn bundle_export_import_and_slugify_work() {
+        assert_eq!(slugify_project_id("  Club Keller 2026! "), "club-keller-2026");
+        assert_eq!(slugify_project_id("!!!"), "project");
+
+        let empty = Project::empty_stage("Mein Club".into());
+        assert_eq!(empty.meta.name, "Mein Club");
+        assert!(empty.patch.is_empty());
+        assert_eq!(empty.fixtures.len(), 6);
+
+        let project = Project::default_mvp();
+        let json = project.export_bundle_json().unwrap();
+        let imported = Project::import_bundle_json(&json).unwrap();
+        assert_eq!(imported.meta.name, project.meta.name);
+        assert_eq!(imported.patch.len(), project.patch.len());
     }
 }

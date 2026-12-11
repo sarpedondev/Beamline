@@ -79,7 +79,7 @@ pub struct EngineHandle {
 
 impl EngineHandle {
     pub fn start() -> Self {
-        let project_dir = Project::default_directory();
+        let project_dir = Project::last_project_dir();
         let project = match Project::load_from_dir(&project_dir) {
             Ok(p)
                 if !(p.patch.len() == 1

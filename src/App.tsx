@@ -21,6 +21,7 @@ import { PatchPanel } from "./components/console/PatchPanel";
 import { OutputPanel } from "./components/console/OutputPanel";
 import { DmxMonitor } from "./components/console/DmxMonitor";
 import { UpdateButton } from "./components/console/UpdateButton";
+import { ProjectManagerDialog } from "./components/console/ProjectManagerDialog";
 
 const EMPTY_UNIVERSE = new Uint8Array(512);
 
@@ -143,9 +144,17 @@ export function App() {
           </div>
 
           <span className="hidden text-[11px] text-zinc-600 sm:inline">/</span>
-          <span className="hidden truncate text-xs text-zinc-400 sm:inline">
-            {snapshot.project.meta.name}
-          </span>
+          <ProjectManagerDialog
+            snapshot={snapshot}
+            onProjectChange={(next) => {
+              setSnapshot(next);
+              setSelectedPatchId((prev) =>
+                prev && next.project.patch.some((p) => p.id === prev)
+                  ? prev
+                  : (next.project.patch[0]?.id ?? null),
+              );
+            }}
+          />
 
           <Button size="xs" variant="ghost" onClick={handleSaveProject} title="Projekt speichern">
             {savedNotice ? (

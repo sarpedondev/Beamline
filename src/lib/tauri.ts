@@ -8,6 +8,8 @@ import type {
   MibConfig,
   OutputConfig,
   PatchEntry,
+  ProjectSummary,
+  ProjectTemplate,
   StageConfig,
 } from "../types/beamline";
 
@@ -54,6 +56,17 @@ export const api = {
     invoke<EngineSnapshot>("save_project", { directory: directory ?? null }),
   loadProject: (directory: string) => invoke<EngineSnapshot>("load_project", { directory }),
   resetDefaultProject: () => invoke<EngineSnapshot>("reset_default_project"),
+  listProjects: () => invoke<ProjectSummary[]>("list_projects"),
+  createProject: (name: string, template: ProjectTemplate) =>
+    invoke<EngineSnapshot>("create_project", { name, template }),
+  renameProject: (name: string) => invoke<EngineSnapshot>("rename_project", { name }),
+  deleteProject: (directory: string) => invoke<ProjectSummary[]>("delete_project", { directory }),
+  exportProjectJson: () => invoke<string>("export_project_json"),
+  importProjectJson: (json: string, name?: string) =>
+    invoke<EngineSnapshot>("import_project_json", {
+      json,
+      name: name?.trim() ? name : null,
+    }),
 };
 
 export function parseBinaryDmxFrame(buffer: ArrayBuffer): Map<number, Uint8Array> {

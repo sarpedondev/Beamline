@@ -211,6 +211,7 @@ pub fn save_project(
             .project
             .save_to_dir(&guard.project_dir)
             .map_err(|e| e.to_string())?;
+        Project::remember_last_project(&guard.project_dir);
     }
     Ok(engine.snapshot())
 }
@@ -237,16 +238,133 @@ pub fn load_project(
     let project = Project::load_from_dir(&dir).map_err(|e| e.to_string())?;
     {
         let mut guard = engine.data.lock().expect("engine mutex poisoned");
-        guard.base_states.clear();
+        guard.base_states = crate::engine::default_base_states(&project);
         guard.overrides.clear();
-        for p in &project.patch {
-            guard
-                .base_states
-                .insert(p.id.clone(), AbstractFixtureState::default());
-        }
         guard.project = project;
-        guard.project_dir = dir;
+        guard.project_dir = dir.clone();
         guard.active_phase_id = None;
     }
+    Project::remember_last_project(&dir);
+    Ok(engine.snapshot())
+}
+
+#[tauri::command]
+pub fn list_projects(engine: State<'_, EngineHandle>) -> Vec<crate::model::project::ProjectSummary> {
+    let guard = engine.data.lock().expect("engine mutex poisoned");
+    Project::list_projects(&guard.project_dir, &guard.project)
+}
+
+#[tauri::command]
+pub fn create_project(
+    engine: State<'_, EngineHandle>,
+    name: String,
+    template: String,
+) -> Result<EngineSnapshot, String> {
+    let clean_name = if name.trim().is_empty() {
+        "Neues Projekt".to_string()
+    } else {
+        name.trim().to_string()
+    };
+
+    let dir = Project::allocate_project_dir(&clean_name);
+    {
+        let mut guard = engine.data.lock().expect("engine mutex poisoned");
+        let mut project = match template.as_str() {
+            "empty" => Project::empty_stage(clean_name.clone()),
+            "duplicate" => {
+                let mut dup = guard.project.clone();
+                dup.meta.name = clean_name.clone();
+                dup
+            }
+            _ => {
+                let mut def = Project::default_mvp();
+                def.meta.name = clean_name.clone();
+                def
+            }
+        };
+        project.ensure_builtin_fixtures();
+        project.save_to_dir(&dir).map_err(|e| e.to_string())?;
+
+        guard.base_states = crate::engine::default_base_states(&project);
+        guard.overrides.clear();
+        guard.active_phase_id = None;
+        guard.project = project;
+        guard.project_dir = dir.clone();
+    }
+    Project::remember_last_project(&dir);
+    Ok(engine.snapshot())
+}
+
+#[tauri::command]
+pub fn rename_project(
+    engine: State<'_, EngineHandle>,
+    name: String,
+) -> Result<EngineSnapshot, String> {
+    let clean = name.trim();
+    if clean.is_empty() {
+        return Err("Projektname darf nicht leer sein.".to_string());
+    }
+    {
+        let mut guard = engine.data.lock().expect("engine mutex poisoned");
+        guard.project.meta.name = clean.to_string();
+        guard
+            .project
+            .save_to_dir(&guard.project_dir)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(engine.snapshot())
+}
+
+#[tauri::command]
+pub fn delete_project(
+    engine: State<'_, EngineHandle>,
+    directory: String,
+) -> Result<Vec<crate::model::project::ProjectSummary>, String> {
+    let target = PathBuf::from(&directory);
+    let data_root = Project::data_root();
+    let canonical_root = std::fs::canonicalize(&data_root).unwrap_or(data_root);
+    let canonical_target = std::fs::canonicalize(&target)
+        .map_err(|_| "Projektordner nicht gefunden.".to_string())?;
+
+    if !canonical_target.starts_with(&canonical_root) || canonical_target == canonical_root {
+        return Err("Nur Projekte im Beamline-Datenordner können gelöscht werden.".to_string());
+    }
+
+    let guard = engine.data.lock().expect("engine mutex poisoned");
+    if crate::model::project::same_path(&guard.project_dir, &canonical_target) {
+        return Err("Das aktuell aktive Projekt kann nicht gelöscht werden.".to_string());
+    }
+    std::fs::remove_dir_all(&canonical_target).map_err(|e| e.to_string())?;
+    Ok(Project::list_projects(&guard.project_dir, &guard.project))
+}
+
+#[tauri::command]
+pub fn export_project_json(engine: State<'_, EngineHandle>) -> Result<String, String> {
+    let guard = engine.data.lock().expect("engine mutex poisoned");
+    guard.project.export_bundle_json().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn import_project_json(
+    engine: State<'_, EngineHandle>,
+    json: String,
+    name: Option<String>,
+) -> Result<EngineSnapshot, String> {
+    let mut project = Project::import_bundle_json(&json).map_err(|e| e.to_string())?;
+    if let Some(custom_name) = name.filter(|n| !n.trim().is_empty()) {
+        project.meta.name = custom_name.trim().to_string();
+    }
+    let dir = Project::allocate_project_dir(&project.meta.name);
+    project.save_to_dir(&dir).map_err(|e| e.to_string())?;
+
+    {
+        let mut guard = engine.data.lock().expect("engine mutex poisoned");
+        guard.base_states = crate::engine::default_base_states(&project);
+        guard.overrides.clear();
+        guard.active_phase_id = None;
+        guard.project = project;
+        guard.project_dir = dir.clone();
+    }
+    Project::remember_last_project(&dir);
     Ok(engine.snapshot())
 }
