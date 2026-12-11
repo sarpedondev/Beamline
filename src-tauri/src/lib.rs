@@ -1,17 +1,38 @@
+pub mod commands;
 pub mod dmx;
+pub mod engine;
 pub mod model;
 
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
+use engine::EngineHandle;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let engine = EngineHandle::start();
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .manage(engine)
+        .invoke_handler(tauri::generate_handler![
+            commands::get_engine_snapshot,
+            commands::get_dmx_frame,
+            commands::set_blackout,
+            commands::set_grand_master,
+            commands::set_bpm,
+            commands::set_mib_config,
+            commands::set_stage_config,
+            commands::set_fixture_base_state,
+            commands::set_fixture_override,
+            commands::clear_fixture_override,
+            commands::upsert_effect,
+            commands::set_active_phase,
+            commands::upsert_patch_entry,
+            commands::remove_patch_entry,
+            commands::upsert_fixture_profile,
+            commands::import_ofl_fixture,
+            commands::set_output_config,
+            commands::save_project,
+            commands::load_project,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

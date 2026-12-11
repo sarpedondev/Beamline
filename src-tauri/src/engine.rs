@@ -1,0 +1,471 @@
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, RwLock};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+use crate::dmx::codec::encode_fixture_to_dmx;
+use crate::dmx::output::{DmxOutput, NullOutput, OutputConfig, create_output};
+use crate::model::fixture::FixtureProfile;
+use crate::model::patch::{PatchConflict, PatchEntry, validate_patch};
+use crate::model::project::Project;
+use crate::model::state::{AbstractFixtureState, EffectKind, EffectLayer, FixtureOverride};
+
+const DMX_HZ: f64 = 44.0;
+const TICK_DURATION: Duration = Duration::from_micros(22_727); // ~44 Hz
+
+#[derive(Debug, Clone)]
+struct MibTracker {
+    physical_pan: f32,
+    physical_tilt: f32,
+    last_target_pan: f32,
+    last_target_tilt: f32,
+    dark_remaining_sec: f32,
+    initialized: bool,
+}
+
+impl Default for MibTracker {
+    fn default() -> Self {
+        Self {
+            physical_pan: 0.0,
+            physical_tilt: -35.0,
+            last_target_pan: 0.0,
+            last_target_tilt: -35.0,
+            dark_remaining_sec: 0.0,
+            initialized: false,
+        }
+    }
+}
+
+pub struct EngineData {
+    pub project: Project,
+    pub project_dir: PathBuf,
+    pub base_states: HashMap<String, AbstractFixtureState>,
+    pub overrides: HashMap<String, FixtureOverride>,
+    pub blackout: bool,
+    pub grand_master: f32,
+    pub active_phase_id: Option<String>,
+    pub output_config: OutputConfig,
+    pub output_dirty: bool,
+    pub last_output_error: Option<String>,
+    pub beat: f64,
+    pub fps: f32,
+    mib_trackers: HashMap<String, MibTracker>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EngineSnapshot {
+    pub project: Project,
+    pub project_dir: String,
+    pub base_states: HashMap<String, AbstractFixtureState>,
+    pub overrides: HashMap<String, FixtureOverride>,
+    pub blackout: bool,
+    pub grand_master: f32,
+    pub active_phase_id: Option<String>,
+    pub output_config: OutputConfig,
+    pub last_output_error: Option<String>,
+    pub conflicts: Vec<PatchConflict>,
+    pub beat: f64,
+    pub fps: f32,
+}
+
+pub struct EngineHandle {
+    pub data: Arc<Mutex<EngineData>>,
+    pub universes: Arc<RwLock<BTreeMap<u16, [u8; 512]>>>,
+}
+
+impl EngineHandle {
+    pub fn start() -> Self {
+        let project_dir = Project::default_directory();
+        let project = Project::load_from_dir(&project_dir).unwrap_or_else(|_| Project::default_mvp());
+
+        let mut base_states = HashMap::new();
+        for p in &project.patch {
+            base_states.insert(p.id.clone(), AbstractFixtureState::default());
+        }
+
+        let data = Arc::new(Mutex::new(EngineData {
+            project,
+            project_dir,
+            base_states,
+            overrides: HashMap::new(),
+            blackout: false,
+            grand_master: 1.0,
+            active_phase_id: None,
+            output_config: OutputConfig::default(),
+            output_dirty: true,
+            last_output_error: None,
+            beat: 0.0,
+            fps: DMX_HZ as f32,
+            mib_trackers: HashMap::new(),
+        }));
+
+        let universes = Arc::new(RwLock::new(BTreeMap::new()));
+
+        let thread_data = Arc::clone(&data);
+        let thread_universes = Arc::clone(&universes);
+
+        thread::Builder::new()
+            .name("beamline-dmx-engine".to_string())
+            .spawn(move || {
+                run_engine_loop(thread_data, thread_universes);
+            })
+            .expect("failed to spawn DMX engine thread");
+
+        Self { data, universes }
+    }
+
+    pub fn snapshot(&self) -> EngineSnapshot {
+        let guard = self.data.lock().expect("engine mutex poisoned");
+        let conflicts = validate_patch(&guard.project.patch, &guard.project.fixtures);
+        EngineSnapshot {
+            project: guard.project.clone(),
+            project_dir: guard.project_dir.to_string_lossy().to_string(),
+            base_states: guard.base_states.clone(),
+            overrides: guard.overrides.clone(),
+            blackout: guard.blackout,
+            grand_master: guard.grand_master,
+            active_phase_id: guard.active_phase_id.clone(),
+            output_config: guard.output_config.clone(),
+            last_output_error: guard.last_output_error.clone(),
+            conflicts,
+            beat: guard.beat,
+            fps: guard.fps,
+        }
+    }
+
+    /// Serialize all active DMX universes into a compact binary frame:
+    /// [u16 LE count] + count * ([u16 LE universe_id] + [512 bytes dmx])
+    pub fn serialize_binary_dmx_frame(&self) -> Vec<u8> {
+        let guard = self.universes.read().expect("universes rwlock poisoned");
+        let count = guard.len() as u16;
+        let mut out = Vec::with_capacity(2 + guard.len() * 514);
+        out.extend_from_slice(&count.to_le_bytes());
+        for (&uni, buf) in guard.iter() {
+            out.extend_from_slice(&uni.to_le_bytes());
+            out.extend_from_slice(buf);
+        }
+        out
+    }
+}
+
+fn run_engine_loop(
+    data: Arc<Mutex<EngineData>>,
+    universes: Arc<RwLock<BTreeMap<u16, [u8; 512]>>>,
+) {
+    let mut output: Box<dyn DmxOutput> = Box::new(NullOutput);
+    let mut last_tick = Instant::now();
+
+    loop {
+        let tick_start = Instant::now();
+        let dt = tick_start.duration_since(last_tick).as_secs_f64().clamp(0.001, 0.2);
+        last_tick = tick_start;
+
+        let next_universes = {
+            let mut guard = data.lock().expect("engine mutex poisoned");
+
+            // Reinitialize output driver if config changed
+            if guard.output_dirty {
+                guard.output_dirty = false;
+                match create_output(&guard.output_config) {
+                    Ok(drv) => {
+                        output = drv;
+                        guard.last_output_error = None;
+                    }
+                    Err(err) => {
+                        output = Box::new(NullOutput);
+                        guard.last_output_error = Some(err);
+                    }
+                }
+            }
+
+            // Advance continuous beat clock
+            let bpm = guard.project.meta.bpm.clamp(20.0, 300.0) as f64;
+            guard.beat += (bpm / 60.0) * dt;
+            guard.fps = guard.fps * 0.9 + (1.0 / dt as f32) * 0.1;
+
+            evaluate_frame(&mut guard, dt as f32)
+        };
+
+        // Dispatch DMX to active output driver (Art-Net / sACN / Null)
+        let mut send_err: Option<String> = None;
+        for (&uni, buf) in &next_universes {
+            if let Err(e) = output.send_universe(uni, buf) {
+                send_err = Some(e);
+            }
+        }
+        if send_err.is_some() {
+            if let Ok(mut guard) = data.lock() {
+                guard.last_output_error = send_err;
+            }
+        }
+
+        // Publish read-only DMX snapshot for frontend visualizer / monitor
+        if let Ok(mut u_guard) = universes.write() {
+            *u_guard = next_universes;
+        }
+
+        let elapsed = tick_start.elapsed();
+        if elapsed < TICK_DURATION {
+            thread::sleep(TICK_DURATION - elapsed);
+        }
+    }
+}
+
+pub fn evaluate_frame(engine: &mut EngineData, dt: f32) -> BTreeMap<u16, [u8; 512]> {
+    let mut frames: BTreeMap<u16, [u8; 512]> = BTreeMap::new();
+    // Always publish at least universe 1 so the monitor & visualizer have a live buffer
+    frames.insert(1, [0u8; 512]);
+
+    // Determine active effects sorted by priority
+    let phase_effect_ids: Option<Vec<String>> = engine.active_phase_id.as_ref().and_then(|pid| {
+        engine
+            .project
+            .shows
+            .iter()
+            .find(|s| &s.id == pid)
+            .map(|s| s.effect_ids.clone())
+    });
+
+    let mut active_effects: Vec<EffectLayer> = engine
+        .project
+        .effects
+        .iter()
+        .filter(|fx| {
+            fx.enabled
+                || phase_effect_ids
+                    .as_ref()
+                    .map(|ids| ids.contains(&fx.id))
+                    .unwrap_or(false)
+        })
+        .cloned()
+        .collect();
+    active_effects.sort_by_key(|fx| fx.priority);
+
+    let fixture_count = engine.project.patch.len().max(1);
+    let beat = engine.beat;
+    let mib_cfg = engine.project.meta.mib.clone();
+    let blackout = engine.blackout;
+    let grand_master = engine.grand_master.clamp(0.0, 1.0);
+
+    // Clone patch & fixture lookup to avoid borrow conflicts with mib_trackers
+    let patches: Vec<PatchEntry> = engine.project.patch.clone();
+    let fixtures: Vec<FixtureProfile> = engine.project.fixtures.clone();
+
+    for (idx, patch) in patches.iter().enumerate() {
+        let Some(profile) = fixtures.iter().find(|f| f.id == patch.fixture_id) else {
+            continue;
+        };
+
+        let mut state = engine
+            .base_states
+            .get(&patch.id)
+            .copied()
+            .unwrap_or_default();
+
+        // 1. Apply composable effect layers (abstract attributes)
+        let norm_index = if fixture_count > 1 {
+            idx as f32 / (fixture_count - 1) as f32
+        } else {
+            0.0
+        };
+        for fx in &active_effects {
+            if !fx.target_groups.is_empty()
+                && !fx.target_groups.iter().any(|g| patch.groups.contains(g))
+            {
+                continue;
+            }
+            apply_effect(&mut state, fx, beat, norm_index);
+        }
+
+        // 2. Apply manual override layer (always wins over effects)
+        if let Some(ov) = engine.overrides.get(&patch.id) {
+            ov.apply_to(&mut state);
+        }
+
+        // Clamp angles to fixture physical limits
+        let half_pan = profile.physical.pan_range_deg * 0.5;
+        let half_tilt = profile.physical.tilt_range_deg * 0.5;
+        state.pan_deg = state.pan_deg.clamp(-half_pan, half_pan);
+        state.tilt_deg = state.tilt_deg.clamp(-half_tilt, half_tilt);
+
+        // 3. Move in Black (MiB) state machine
+        let tracker = engine.mib_trackers.entry(patch.id.clone()).or_default();
+        if !tracker.initialized {
+            tracker.physical_pan = state.pan_deg;
+            tracker.physical_tilt = state.tilt_deg;
+            tracker.last_target_pan = state.pan_deg;
+            tracker.last_target_tilt = state.tilt_deg;
+            tracker.initialized = true;
+        } else {
+            let jump_pan = (state.pan_deg - tracker.last_target_pan).abs();
+            let jump_tilt = (state.tilt_deg - tracker.last_target_tilt).abs();
+            let jump_dist = jump_pan.hypot(jump_tilt);
+
+            if mib_cfg.enabled && jump_dist >= mib_cfg.jump_threshold_deg {
+                let pan_time =
+                    (state.pan_deg - tracker.physical_pan).abs() / profile.physical.pan_speed_deg_per_sec.max(1.0);
+                let tilt_time =
+                    (state.tilt_deg - tracker.physical_tilt).abs() / profile.physical.tilt_speed_deg_per_sec.max(1.0);
+                let travel_sec = pan_time.max(tilt_time) + mib_cfg.lead_time_sec.max(0.0);
+                tracker.dark_remaining_sec = tracker.dark_remaining_sec.max(travel_sec);
+            }
+
+            tracker.last_target_pan = state.pan_deg;
+            tracker.last_target_tilt = state.tilt_deg;
+
+            // Advance estimated physical head position
+            let max_pan_step = profile.physical.pan_speed_deg_per_sec.max(1.0) * dt;
+            let max_tilt_step = profile.physical.tilt_speed_deg_per_sec.max(1.0) * dt;
+            tracker.physical_pan = step_towards(tracker.physical_pan, state.pan_deg, max_pan_step);
+            tracker.physical_tilt = step_towards(tracker.physical_tilt, state.tilt_deg, max_tilt_step);
+
+            if tracker.dark_remaining_sec > 0.0 {
+                tracker.dark_remaining_sec = (tracker.dark_remaining_sec - dt).max(0.0);
+                if mib_cfg.enabled {
+                    state.dimmer = 0.0;
+                }
+            }
+        }
+
+        // 4. Grand Master & Blackout (always highest priority on intensity/shutter)
+        if blackout {
+            state.dimmer = 0.0;
+            state.shutter_open = false;
+            state.strobe_hz = 0.0;
+        } else {
+            state.dimmer = (state.dimmer * grand_master).clamp(0.0, 1.0);
+        }
+
+        // 5. Encode final abstract state into DMX universe buffer
+        let buf = frames.entry(patch.universe.max(1)).or_insert([0u8; 512]);
+        encode_fixture_to_dmx(&state, patch, profile, buf);
+    }
+
+    frames
+}
+
+fn apply_effect(state: &mut AbstractFixtureState, fx: &EffectLayer, beat: f64, norm_index: f32) {
+    let mix = fx.mix.clamp(0.0, 1.0);
+    if mix <= 0.0001 {
+        return;
+    }
+
+    let phase_rad = (beat * fx.speed_cycles_per_beat as f64 * std::f64::consts::TAU) as f32
+        + (norm_index * fx.phase_spread_deg).to_radians();
+
+    match fx.kind {
+        EffectKind::PanTiltCircle => {
+            // Relative additive offset around base Pan/Tilt
+            state.pan_deg += phase_rad.cos() * fx.size * mix;
+            state.tilt_deg += phase_rad.sin() * (fx.size * 0.65) * mix;
+        }
+        EffectKind::PanTiltFigure8 => {
+            state.pan_deg += phase_rad.sin() * fx.size * mix;
+            state.tilt_deg += (phase_rad * 2.0).sin() * (fx.size * 0.45) * mix;
+        }
+        EffectKind::DimmerPulse => {
+            let wave = 0.5 + 0.5 * phase_rad.sin(); // 0..1
+            let depth = fx.size.clamp(0.0, 1.0) * mix;
+            let modulated = state.dimmer * (1.0 - depth + depth * wave);
+            state.dimmer = modulated.clamp(0.0, 1.0);
+        }
+        EffectKind::ColorRainbow => {
+            let hue = (phase_rad / std::f32::consts::TAU).rem_euclid(1.0);
+            let rgb = hsv_to_rgb(hue, 0.95, 1.0);
+            state.color = [
+                lerp(state.color[0], rgb[0], mix),
+                lerp(state.color[1], rgb[1], mix),
+                lerp(state.color[2], rgb[2], mix),
+            ];
+        }
+        EffectKind::Strobe => {
+            let hz = fx.size.max(0.0) * mix;
+            if hz > state.strobe_hz {
+                state.strobe_hz = hz;
+                state.shutter_open = true;
+            }
+        }
+    }
+}
+
+fn step_towards(current: f32, target: f32, max_delta: f32) -> f32 {
+    let diff = target - current;
+    if diff.abs() <= max_delta {
+        target
+    } else {
+        current + diff.signum() * max_delta
+    }
+}
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
+    let h6 = h * 6.0;
+    let i = h6.floor() as i32;
+    let f = h6 - i as f32;
+    let p = v * (1.0 - s);
+    let q = v * (1.0 - f * s);
+    let t = v * (1.0 - (1.0 - f) * s);
+    match i.rem_euclid(6) {
+        0 => [v, t, p],
+        1 => [q, v, p],
+        2 => [p, v, t],
+        3 => [p, q, v],
+        4 => [t, p, v],
+        _ => [v, p, q],
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::dmx::codec::decode_fixture_from_dmx;
+
+    #[test]
+    fn engine_applies_effects_blackout_and_mib() {
+        let project = Project::default_mvp();
+        let patch_id = project.patch[0].id.clone();
+        let mut base_states = HashMap::new();
+        base_states.insert(patch_id.clone(), AbstractFixtureState::default());
+
+        let mut data = EngineData {
+            project,
+            project_dir: PathBuf::from("."),
+            base_states,
+            overrides: HashMap::new(),
+            blackout: false,
+            grand_master: 1.0,
+            active_phase_id: None,
+            output_config: OutputConfig::default(),
+            output_dirty: false,
+            last_output_error: None,
+            beat: 0.0,
+            fps: 44.0,
+            mib_trackers: HashMap::new(),
+        };
+
+        // Initial frame: dimmer should be 0.8
+        let frames = evaluate_frame(&mut data, 0.023);
+        let decoded = decode_fixture_from_dmx(&frames[&1], &data.project.patch[0], &data.project.fixtures[0]);
+        assert!((decoded.dimmer - 0.8).abs() < 0.01);
+
+        // Sudden large pan jump triggers Move-in-Black (dims output while moving)
+        data.base_states.get_mut(&patch_id).unwrap().pan_deg = 120.0;
+        let frames_mib = evaluate_frame(&mut data, 0.023);
+        let decoded_mib = decode_fixture_from_dmx(&frames_mib[&1], &data.project.patch[0], &data.project.fixtures[0]);
+        assert_eq!(decoded_mib.dimmer, 0.0);
+
+        // Blackout forces dimmer = 0 and shutter closed
+        data.blackout = true;
+        let frames_bo = evaluate_frame(&mut data, 0.023);
+        let decoded_bo = decode_fixture_from_dmx(&frames_bo[&1], &data.project.patch[0], &data.project.fixtures[0]);
+        assert_eq!(decoded_bo.dimmer, 0.0);
+        assert!(!decoded_bo.shutter_open);
+    }
+}
