@@ -1,0 +1,73 @@
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  AbstractFixtureState,
+  EffectLayer,
+  EngineSnapshot,
+  FixtureOverride,
+  FixtureProfile,
+  MibConfig,
+  OutputConfig,
+  PatchEntry,
+  StageConfig,
+} from "../types/beamline";
+
+export const api = {
+  getEngineSnapshot: () => invoke<EngineSnapshot>("get_engine_snapshot"),
+
+  /** Fetches raw binary DMX universe frame bytes directly from Rust without JSON overhead. */
+  getDmxFrame: async (): Promise<Map<number, Uint8Array>> => {
+    const raw = await invoke<ArrayBuffer>("get_dmx_frame");
+    return parseBinaryDmxFrame(raw);
+  },
+
+  setBlackout: (blackout: boolean) => invoke<EngineSnapshot>("set_blackout", { blackout }),
+  setGrandMaster: (value: number) => invoke<EngineSnapshot>("set_grand_master", { value }),
+  setBpm: (bpm: number) => invoke<EngineSnapshot>("set_bpm", { bpm }),
+  setMibConfig: (mib: MibConfig) => invoke<EngineSnapshot>("set_mib_config", { mib }),
+  setStageConfig: (stage: StageConfig) => invoke<EngineSnapshot>("set_stage_config", { stage }),
+
+  setFixtureBaseState: (patchId: string, state: AbstractFixtureState) =>
+    invoke<EngineSnapshot>("set_fixture_base_state", { patchId, state }),
+  setFixtureOverride: (patchId: string, overrideState: FixtureOverride) =>
+    invoke<EngineSnapshot>("set_fixture_override", { patchId, overrideState }),
+  clearFixtureOverride: (patchId: string) =>
+    invoke<EngineSnapshot>("clear_fixture_override", { patchId }),
+
+  upsertEffect: (effect: EffectLayer) => invoke<EngineSnapshot>("upsert_effect", { effect }),
+  setActivePhase: (phaseId: string | null) =>
+    invoke<EngineSnapshot>("set_active_phase", { phaseId }),
+
+  upsertPatchEntry: (entry: PatchEntry) => invoke<EngineSnapshot>("upsert_patch_entry", { entry }),
+  removePatchEntry: (patchId: string) => invoke<EngineSnapshot>("remove_patch_entry", { patchId }),
+  upsertFixtureProfile: (profile: FixtureProfile) =>
+    invoke<EngineSnapshot>("upsert_fixture_profile", { profile }),
+  importOflFixture: (oflJson: string, manufacturer?: string) =>
+    invoke<EngineSnapshot>("import_ofl_fixture", {
+      oflJson,
+      manufacturer: manufacturer?.trim() ? manufacturer : null,
+    }),
+
+  setOutputConfig: (config: OutputConfig) =>
+    invoke<EngineSnapshot>("set_output_config", { config }),
+
+  saveProject: (directory?: string) =>
+    invoke<EngineSnapshot>("save_project", { directory: directory ?? null }),
+  loadProject: (directory: string) => invoke<EngineSnapshot>("load_project", { directory }),
+};
+
+export function parseBinaryDmxFrame(buffer: ArrayBuffer): Map<number, Uint8Array> {
+  const result = new Map<number, Uint8Array>();
+  if (buffer.byteLength < 2) return result;
+  const view = new DataView(buffer);
+  const count = view.getUint16(0, true);
+  let offset = 2;
+  for (let i = 0; i < count; i++) {
+    if (offset + 514 > buffer.byteLength) break;
+    const universe = view.getUint16(offset, true);
+    offset += 2;
+    const slice = new Uint8Array(buffer, offset, 512);
+    result.set(universe, slice);
+    offset += 512;
+  }
+  return result;
+}
