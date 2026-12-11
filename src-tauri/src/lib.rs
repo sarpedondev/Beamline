@@ -32,6 +32,7 @@ pub fn run() {
             commands::set_output_config,
             commands::save_project,
             commands::load_project,
+            commands::reset_default_project,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

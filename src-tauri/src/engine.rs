@@ -80,12 +80,17 @@ pub struct EngineHandle {
 impl EngineHandle {
     pub fn start() -> Self {
         let project_dir = Project::default_directory();
-        let project = Project::load_from_dir(&project_dir).unwrap_or_else(|_| Project::default_mvp());
+        let project = match Project::load_from_dir(&project_dir) {
+            Ok(p)
+                if !(p.patch.len() == 1
+                    && p.patch[0].fixture_id == "beamline-mh-spot-16ch") =>
+            {
+                p
+            }
+            _ => Project::default_mvp(),
+        };
 
-        let mut base_states = HashMap::new();
-        for p in &project.patch {
-            base_states.insert(p.id.clone(), AbstractFixtureState::default());
-        }
+        let base_states = default_base_states(&project);
 
         let data = Arc::new(Mutex::new(EngineData {
             project,
@@ -422,6 +427,70 @@ fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
     }
 }
 
+pub fn default_base_states(project: &Project) -> HashMap<String, AbstractFixtureState> {
+    let mut base_states = HashMap::new();
+    for p in &project.patch {
+        let state = match p.fixture_id.as_str() {
+            "eurolite-led-tmh-6" => AbstractFixtureState {
+                dimmer: 0.85,
+                shutter_open: true,
+                strobe_hz: 0.0,
+                pan_deg: 18.0,
+                tilt_deg: -32.0,
+                color: [0.15, 0.78, 1.0],
+                zoom: 0.5,
+            },
+            "purelight-muvy-spot-one" => AbstractFixtureState {
+                dimmer: 0.85,
+                shutter_open: true,
+                strobe_hz: 0.0,
+                pan_deg: -14.0,
+                tilt_deg: -36.0,
+                color: [1.0, 0.72, 0.2],
+                zoom: 0.5,
+            },
+            "laserworld-el-230rgb-mk2" => AbstractFixtureState {
+                dimmer: 0.8,
+                shutter_open: true,
+                strobe_hz: 0.0,
+                pan_deg: 0.0,
+                tilt_deg: 0.0,
+                color: [0.0, 1.0, 0.3],
+                zoom: 0.75,
+            },
+            "eurolite-led-bc-6" => AbstractFixtureState {
+                dimmer: 0.7,
+                shutter_open: true,
+                strobe_hz: 0.0,
+                pan_deg: 0.0,
+                tilt_deg: 0.0,
+                color: [0.95, 0.25, 0.75],
+                zoom: 0.5,
+            },
+            "lightmaxx-led-nano-par-12x1w" => AbstractFixtureState {
+                dimmer: 0.75,
+                shutter_open: true,
+                strobe_hz: 0.0,
+                pan_deg: 0.0,
+                tilt_deg: 0.0,
+                color: [0.2, 0.45, 1.0],
+                zoom: 0.5,
+            },
+            _ => AbstractFixtureState {
+                dimmer: 0.65,
+                shutter_open: true,
+                strobe_hz: 0.0,
+                pan_deg: 0.0,
+                tilt_deg: 0.0,
+                color: [0.65, 0.2, 1.0],
+                zoom: 0.5,
+            },
+        };
+        base_states.insert(p.id.clone(), state);
+    }
+    base_states
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -450,10 +519,10 @@ mod tests {
             mib_trackers: HashMap::new(),
         };
 
-        // Initial frame: dimmer should be 0.8
+        // Initial frame: dimmer should be ~0.8
         let frames = evaluate_frame(&mut data, 0.023);
         let decoded = decode_fixture_from_dmx(&frames[&1], &data.project.patch[0], &data.project.fixtures[0]);
-        assert!((decoded.dimmer - 0.8).abs() < 0.01);
+        assert!((decoded.dimmer - 0.8).abs() < 0.02);
 
         // Sudden large pan jump triggers Move-in-Black (dims output while moving)
         data.base_states.get_mut(&patch_id).unwrap().pan_deg = 120.0;

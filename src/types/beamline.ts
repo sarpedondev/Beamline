@@ -1,4 +1,9 @@
-export type FixtureType = "movingHead" | "laser" | "staticLight" | "lightBar";
+export type FixtureType =
+  | "movingHead"
+  | "laser"
+  | "staticLight"
+  | "lightBar"
+  | "beamEffect";
 
 export interface PhysicalSpec {
   panRangeDeg: number;
@@ -13,6 +18,8 @@ export interface PhysicalSpec {
 export type ChannelRole =
   | "dimmer"
   | "shutterStrobe"
+  | "dimmerStrobeCombo"
+  | "laserMode"
   | "pan"
   | "tilt"
   | "red"
@@ -26,6 +33,7 @@ export type ChannelRole =
   | "focus"
   | "gobo"
   | "speed"
+  | "motor"
   | "control"
   | "generic";
 
@@ -43,6 +51,19 @@ export interface ShutterRange {
   strobeEnd: number;
   strobeMinHz: number;
   strobeMaxHz: number;
+  hasClosedState?: boolean;
+}
+
+export interface DimmerStrobeSpec {
+  closedEnd: number;
+  dimmerStart: number;
+  dimmerEnd: number;
+  dimmerInverted: boolean;
+  strobeStart: number;
+  strobeEnd: number;
+  strobeMinHz: number;
+  strobeMaxHz: number;
+  openStart: number;
 }
 
 export interface ChannelSpec {
@@ -54,6 +75,7 @@ export interface ChannelSpec {
   defaultValue: number;
   colorWheelSlots?: ColorWheelSlot[];
   shutterRange?: ShutterRange;
+  dimmerStrobe?: DimmerStrobeSpec;
 }
 
 export interface FixtureMode {
@@ -72,6 +94,7 @@ export interface FixtureProfile {
   physical: PhysicalSpec;
   modes: FixtureMode[];
   oflSource?: string;
+  notes?: string;
 }
 
 export interface PatchEntry {

@@ -53,6 +53,7 @@ export const api = {
   saveProject: (directory?: string) =>
     invoke<EngineSnapshot>("save_project", { directory: directory ?? null }),
   loadProject: (directory: string) => invoke<EngineSnapshot>("load_project", { directory }),
+  resetDefaultProject: () => invoke<EngineSnapshot>("reset_default_project"),
 };
 
 export function parseBinaryDmxFrame(buffer: ArrayBuffer): Map<number, Uint8Array> {

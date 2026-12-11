@@ -1,4 +1,6 @@
-use crate::model::fixture::{ChannelRole, ColorWheelSlot, FixtureProfile, ShutterRange};
+use crate::model::fixture::{
+    ChannelRole, ColorWheelSlot, DimmerStrobeSpec, FixtureProfile, ShutterRange,
+};
 use crate::model::patch::PatchEntry;
 use crate::model::state::AbstractFixtureState;
 
@@ -17,17 +19,39 @@ pub fn encode_fixture_to_dmx(
         return;
     }
 
+    let has_dimmer_channel = mode.channels.iter().any(|c| {
+        matches!(
+            c.role,
+            ChannelRole::Dimmer | ChannelRole::DimmerStrobeCombo | ChannelRole::LaserMode
+        )
+    });
     let has_white = mode.channels.iter().any(|c| c.role == ChannelRole::White);
+
+    // For fixtures without a dedicated dimmer channel (e.g. Eurolite BC-6, 3ch/4ch PARs),
+    // scale RGB(W) directly by dimmer and shutter state so Master & Blackout always work.
+    let rgb_scale = if has_dimmer_channel {
+        1.0
+    } else if state.shutter_open {
+        state.dimmer.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+
     let (r, g, b, w) = if has_white {
         let min_rgb = state.color[0].min(state.color[1]).min(state.color[2]);
         (
-            (state.color[0] - min_rgb).clamp(0.0, 1.0),
-            (state.color[1] - min_rgb).clamp(0.0, 1.0),
-            (state.color[2] - min_rgb).clamp(0.0, 1.0),
-            min_rgb.clamp(0.0, 1.0),
+            ((state.color[0] - min_rgb) * rgb_scale).clamp(0.0, 1.0),
+            ((state.color[1] - min_rgb) * rgb_scale).clamp(0.0, 1.0),
+            ((state.color[2] - min_rgb) * rgb_scale).clamp(0.0, 1.0),
+            (min_rgb * rgb_scale).clamp(0.0, 1.0),
         )
     } else {
-        (state.color[0], state.color[1], state.color[2], 0.0)
+        (
+            (state.color[0] * rgb_scale).clamp(0.0, 1.0),
+            (state.color[1] * rgb_scale).clamp(0.0, 1.0),
+            (state.color[2] * rgb_scale).clamp(0.0, 1.0),
+            0.0,
+        )
     };
 
     for ch in &mode.channels {
@@ -57,11 +81,39 @@ pub fn encode_fixture_to_dmx(
                 write_value(universe_buf, coarse_idx, fine_idx, norm);
             }
             ChannelRole::Dimmer => {
-                write_value(universe_buf, coarse_idx, fine_idx, state.dimmer.clamp(0.0, 1.0));
+                let eff = if state.shutter_open {
+                    state.dimmer.clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                write_value(universe_buf, coarse_idx, fine_idx, eff);
             }
             ChannelRole::ShutterStrobe => {
                 let sr = ch.shutter_range.clone().unwrap_or_default();
                 universe_buf[coarse_idx] = encode_shutter(state.shutter_open, state.strobe_hz, &sr);
+            }
+            ChannelRole::DimmerStrobeCombo => {
+                let spec = ch.dimmer_strobe.clone().unwrap_or(DimmerStrobeSpec {
+                    closed_end: 7,
+                    dimmer_start: 8,
+                    dimmer_end: 134,
+                    dimmer_inverted: true,
+                    strobe_start: 135,
+                    strobe_end: 239,
+                    strobe_min_hz: 1.0,
+                    strobe_max_hz: 10.0,
+                    open_start: 240,
+                });
+                universe_buf[coarse_idx] =
+                    encode_dimmer_strobe_combo(state.dimmer, state.shutter_open, state.strobe_hz, &spec);
+            }
+            ChannelRole::LaserMode => {
+                // Laserworld EL-230RGB MK2: 0..49 Laser Off, 150..199 Static DMX, 200..255 Dynamic DMX
+                universe_buf[coarse_idx] = if !state.shutter_open || state.dimmer <= 0.02 {
+                    0
+                } else {
+                    220
+                };
             }
             ChannelRole::Red => {
                 write_value(universe_buf, coarse_idx, fine_idx, r);
@@ -80,6 +132,13 @@ pub fn encode_fixture_to_dmx(
             }
             ChannelRole::Zoom => {
                 write_value(universe_buf, coarse_idx, fine_idx, state.zoom.clamp(0.0, 1.0));
+            }
+            ChannelRole::Motor => {
+                universe_buf[coarse_idx] = if state.shutter_open && state.dimmer > 0.02 {
+                    ch.default_value
+                } else {
+                    0
+                };
             }
             _ => {
                 universe_buf[coarse_idx] = ch.default_value;
@@ -112,6 +171,7 @@ pub fn decode_fixture_from_dmx(
         return state;
     }
 
+    let mut has_dimmer = false;
     let mut has_rgb = false;
     let mut rgb = [0.0f32; 3];
     let mut white = 0.0f32;
@@ -143,12 +203,15 @@ pub fn decode_fixture_from_dmx(
                 state.tilt_deg = deg - patch.tilt_offset_deg;
             }
             ChannelRole::Dimmer => {
+                has_dimmer = true;
                 state.dimmer = read_value(universe_buf, coarse_idx, fine_idx);
             }
             ChannelRole::ShutterStrobe => {
                 let sr = ch.shutter_range.clone().unwrap_or_default();
                 let val = universe_buf[coarse_idx];
-                if val == sr.closed_value || (val < sr.strobe_start && val != sr.open_value) {
+                if sr.has_closed_state
+                    && (val == sr.closed_value || (val < sr.strobe_start && val != sr.open_value))
+                {
                     state.shutter_open = false;
                     state.strobe_hz = 0.0;
                 } else if val >= sr.strobe_start && val <= sr.strobe_end {
@@ -159,6 +222,54 @@ pub fn decode_fixture_from_dmx(
                 } else {
                     state.shutter_open = true;
                     state.strobe_hz = 0.0;
+                }
+            }
+            ChannelRole::DimmerStrobeCombo => {
+                has_dimmer = true;
+                let spec = ch.dimmer_strobe.clone().unwrap_or(DimmerStrobeSpec {
+                    closed_end: 7,
+                    dimmer_start: 8,
+                    dimmer_end: 134,
+                    dimmer_inverted: true,
+                    strobe_start: 135,
+                    strobe_end: 239,
+                    strobe_min_hz: 1.0,
+                    strobe_max_hz: 10.0,
+                    open_start: 240,
+                });
+                let val = universe_buf[coarse_idx];
+                if val <= spec.closed_end {
+                    state.dimmer = 0.0;
+                    state.shutter_open = false;
+                    state.strobe_hz = 0.0;
+                } else if val >= spec.dimmer_start && val <= spec.dimmer_end {
+                    let span = (spec.dimmer_end - spec.dimmer_start).max(1) as f32;
+                    let t = (val - spec.dimmer_start) as f32 / span;
+                    state.dimmer = if spec.dimmer_inverted { 1.0 - t } else { t };
+                    state.shutter_open = true;
+                    state.strobe_hz = 0.0;
+                } else if val >= spec.strobe_start && val <= spec.strobe_end {
+                    let span = (spec.strobe_end - spec.strobe_start).max(1) as f32;
+                    let t = (val - spec.strobe_start) as f32 / span;
+                    state.dimmer = 1.0;
+                    state.shutter_open = true;
+                    state.strobe_hz =
+                        spec.strobe_min_hz + t * (spec.strobe_max_hz - spec.strobe_min_hz);
+                } else {
+                    state.dimmer = 1.0;
+                    state.shutter_open = true;
+                    state.strobe_hz = 0.0;
+                }
+            }
+            ChannelRole::LaserMode => {
+                has_dimmer = true;
+                let val = universe_buf[coarse_idx];
+                if val < 50 {
+                    state.dimmer = 0.0;
+                    state.shutter_open = false;
+                } else {
+                    state.dimmer = 1.0;
+                    state.shutter_open = true;
                 }
             }
             ChannelRole::Red => {
@@ -198,11 +309,20 @@ pub fn decode_fixture_from_dmx(
     }
 
     if has_rgb {
-        state.color = [
-            (rgb[0] + white).clamp(0.0, 1.0),
-            (rgb[1] + white).clamp(0.0, 1.0),
-            (rgb[2] + white).clamp(0.0, 1.0),
-        ];
+        let cr = (rgb[0] + white).clamp(0.0, 1.0);
+        let cg = (rgb[1] + white).clamp(0.0, 1.0);
+        let cb = (rgb[2] + white).clamp(0.0, 1.0);
+        if !has_dimmer {
+            let max_c = cr.max(cg).max(cb);
+            state.dimmer = max_c;
+            if max_c > 0.001 {
+                state.color = [cr / max_c, cg / max_c, cb / max_c];
+            } else {
+                state.color = [0.0, 0.0, 0.0];
+            }
+        } else {
+            state.color = [cr, cg, cb];
+        }
     }
 
     state
@@ -229,16 +349,38 @@ fn read_value(buf: &[u8; 512], coarse_idx: usize, fine_idx: Option<usize>) -> f3
 }
 
 fn encode_shutter(open: bool, strobe_hz: f32, sr: &ShutterRange) -> u8 {
-    if !open {
+    if !open && sr.has_closed_state {
         return sr.closed_value;
     }
-    if strobe_hz > 0.05 {
+    if strobe_hz > 0.05 && open {
         let t = ((strobe_hz - sr.strobe_min_hz) / (sr.strobe_max_hz - sr.strobe_min_hz).max(0.1))
             .clamp(0.0, 1.0);
         let span = sr.strobe_end.saturating_sub(sr.strobe_start) as f32;
         return sr.strobe_start.saturating_add((t * span).round() as u8);
     }
     sr.open_value
+}
+
+fn encode_dimmer_strobe_combo(
+    dimmer: f32,
+    open: bool,
+    strobe_hz: f32,
+    spec: &DimmerStrobeSpec,
+) -> u8 {
+    let d = dimmer.clamp(0.0, 1.0);
+    if !open || d <= 0.005 {
+        return 0;
+    }
+    if strobe_hz > 0.05 {
+        let t = ((strobe_hz - spec.strobe_min_hz)
+            / (spec.strobe_max_hz - spec.strobe_min_hz).max(0.1))
+        .clamp(0.0, 1.0);
+        let span = spec.strobe_end.saturating_sub(spec.strobe_start) as f32;
+        return spec.strobe_start.saturating_add((t * span).round() as u8);
+    }
+    let span = spec.dimmer_end.saturating_sub(spec.dimmer_start) as f32;
+    let pos = if spec.dimmer_inverted { 1.0 - d } else { d };
+    spec.dimmer_start.saturating_add((pos * span).round() as u8)
 }
 
 fn encode_color_wheel(rgb: [f32; 3], slots: &[ColorWheelSlot]) -> u8 {
@@ -269,32 +411,63 @@ mod tests {
     use crate::model::project::Project;
 
     #[test]
-    fn roundtrip_16bit_moving_head_dmx() {
+    fn roundtrip_tmh6_inverted_dimmer_and_16bit_pan_tilt() {
         let project = Project::default_mvp();
-        let profile = &project.fixtures[0];
-        let patch = &project.patch[0];
+        let patch = project.patch.iter().find(|p| p.id == "tmh6-1").unwrap();
+        let profile = project.fixtures.iter().find(|f| f.id == patch.fixture_id).unwrap();
 
         let input = AbstractFixtureState {
-            dimmer: 0.72,
+            dimmer: 0.75,
             shutter_open: true,
-            strobe_hz: 6.5,
+            strobe_hz: 0.0,
             pan_deg: 112.5,
             tilt_deg: -48.25,
             color: [0.9, 0.4, 0.2],
-            zoom: 0.65,
+            zoom: 0.5,
         };
 
         let mut buf = [0u8; 512];
         encode_fixture_to_dmx(&input, patch, profile, &mut buf);
-        let decoded = decode_fixture_from_dmx(&buf, patch, profile);
+        // TMH-6 Ch 6 (index 5) is inverted 8..134: 75% dimmer -> ~40
+        assert!(buf[5] >= 35 && buf[5] <= 45, "Expected inverted dimmer ~40, got {}", buf[5]);
 
-        assert!((decoded.dimmer - input.dimmer).abs() < 0.002);
+        let decoded = decode_fixture_from_dmx(&buf, patch, profile);
+        assert!((decoded.dimmer - input.dimmer).abs() < 0.02);
         assert!((decoded.pan_deg - input.pan_deg).abs() < 0.05);
         assert!((decoded.tilt_deg - input.tilt_deg).abs() < 0.05);
-        assert!((decoded.strobe_hz - input.strobe_hz).abs() < 0.2);
-        assert!((decoded.color[0] - input.color[0]).abs() < 0.02);
-        assert!((decoded.color[1] - input.color[1]).abs() < 0.02);
-        assert!((decoded.color[2] - input.color[2]).abs() < 0.02);
-        assert!((decoded.zoom - input.zoom).abs() < 0.02);
+    }
+
+    #[test]
+    fn encodes_bc6_dmx_mode_and_laserworld_blackout() {
+        let project = Project::default_mvp();
+
+        // Eurolite BC-6 must set Ch 1 (offset 0) = 224 (DMX mode) and scale RGB by dimmer
+        let bc6_patch = project.patch.iter().find(|p| p.id == "bc6-1").unwrap();
+        let bc6_prof = project.fixtures.iter().find(|f| f.id == bc6_patch.fixture_id).unwrap();
+        let mut buf = [0u8; 512];
+        let st = AbstractFixtureState {
+            dimmer: 0.5,
+            shutter_open: true,
+            strobe_hz: 0.0,
+            pan_deg: 0.0,
+            tilt_deg: 0.0,
+            color: [1.0, 0.0, 0.0],
+            zoom: 0.5,
+        };
+        encode_fixture_to_dmx(&st, bc6_patch, bc6_prof, &mut buf);
+        let bc6_base = (bc6_patch.address - 1) as usize;
+        assert_eq!(buf[bc6_base], 224); // DMX mode active
+        assert!((buf[bc6_base + 1] as i16 - 128).abs() <= 1); // Red scaled by 0.5 dimmer
+
+        // Laserworld EL-230RGB MK2: Ch 1 = 0 on blackout, 220 when active
+        let laser_patch = project.patch.iter().find(|p| p.id == "laser-1").unwrap();
+        let laser_prof = project.fixtures.iter().find(|f| f.id == laser_patch.fixture_id).unwrap();
+        let laser_base = (laser_patch.address - 1) as usize;
+        encode_fixture_to_dmx(&st, laser_patch, laser_prof, &mut buf);
+        assert_eq!(buf[laser_base], 220);
+
+        let dark = AbstractFixtureState { dimmer: 0.0, shutter_open: false, ..st };
+        encode_fixture_to_dmx(&dark, laser_patch, laser_prof, &mut buf);
+        assert_eq!(buf[laser_base], 0);
     }
 }

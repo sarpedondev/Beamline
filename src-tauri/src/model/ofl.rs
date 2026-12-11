@@ -199,6 +199,7 @@ pub fn import_ofl_json(
                     default_value: 0,
                     color_wheel_slots: vec![],
                     shutter_range: None,
+                    dimmer_strobe: None,
                 }
             };
 
@@ -237,6 +238,7 @@ pub fn import_ofl_json(
         physical,
         modes,
         ofl_source: source_key,
+        notes: None,
     })
 }
 
@@ -349,6 +351,7 @@ fn build_channel_spec(
         default_value,
         color_wheel_slots,
         shutter_range,
+        dimmer_strobe: None,
     }
 }
 

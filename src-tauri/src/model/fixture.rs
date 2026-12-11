@@ -9,6 +9,7 @@ pub enum FixtureType {
     Laser,
     StaticLight,
     LightBar,
+    BeamEffect,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -49,6 +50,10 @@ impl Default for PhysicalSpec {
 pub enum ChannelRole {
     Dimmer,
     ShutterStrobe,
+    /// Combined dimmer + strobe channel (e.g. Eurolite TMH-6 Ch 6 with inverted 8..134 dimmer)
+    DimmerStrobeCombo,
+    /// Laser operating mode channel (0..49 off, 150..199 static DMX, 200..255 dynamic DMX)
+    LaserMode,
     Pan,
     Tilt,
     Red,
@@ -62,6 +67,7 @@ pub enum ChannelRole {
     Focus,
     Gobo,
     Speed,
+    Motor,
     Control,
     Generic,
 }
@@ -75,6 +81,10 @@ pub struct ColorWheelSlot {
     pub rgb: [u8; 3],
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShutterRange {
@@ -84,6 +94,9 @@ pub struct ShutterRange {
     pub strobe_end: u8,
     pub strobe_min_hz: f32,
     pub strobe_max_hz: f32,
+    /// False for strobe-only channels where DMX 0 means "open / no strobe" (e.g. Purelight Muvy Spot One, Eurolite BC-6)
+    #[serde(default = "default_true")]
+    pub has_closed_state: bool,
 }
 
 impl Default for ShutterRange {
@@ -95,8 +108,24 @@ impl Default for ShutterRange {
             strobe_end: 239,
             strobe_min_hz: 1.0,
             strobe_max_hz: 20.0,
+            has_closed_state: true,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DimmerStrobeSpec {
+    pub closed_end: u8,
+    pub dimmer_start: u8,
+    pub dimmer_end: u8,
+    /// If true, dimmer_start = 100% and dimmer_end = 0% (Eurolite TMH-6 behavior)
+    pub dimmer_inverted: bool,
+    pub strobe_start: u8,
+    pub strobe_end: u8,
+    pub strobe_min_hz: f32,
+    pub strobe_max_hz: f32,
+    pub open_start: u8,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -122,6 +151,9 @@ pub struct ChannelSpec {
     /// Optional shutter/strobe mapping when role == ShutterStrobe
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shutter_range: Option<ShutterRange>,
+    /// Optional combined dimmer/strobe mapping when role == DimmerStrobeCombo
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dimmer_strobe: Option<DimmerStrobeSpec>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -147,6 +179,9 @@ pub struct FixtureProfile {
     /// Optional reference to OFL source key (e.g. "stairville/mh-x25")
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ofl_source: Option<String>,
+    /// Optional notes about estimated values or hardware DIP/menu settings
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
 }
 
 impl FixtureProfile {
@@ -155,140 +190,5 @@ impl FixtureProfile {
             .iter()
             .find(|m| m.name == mode_name)
             .or_else(|| self.modes.first())
-    }
-
-    /// Built-in 16-bit Moving Head Spot/Beam profile for out-of-the-box MVP usage
-    pub fn default_moving_head() -> Self {
-        Self {
-            schema_version: FIXTURE_SCHEMA_VERSION,
-            id: "beamline-mh-spot-16ch".to_string(),
-            name: "Beamline MH-Spot 160".to_string(),
-            manufacturer: "Beamline".to_string(),
-            fixture_type: FixtureType::MovingHead,
-            segment_count: 1,
-            physical: PhysicalSpec {
-                pan_range_deg: 540.0,
-                tilt_range_deg: 270.0,
-                pan_speed_deg_per_sec: 320.0,
-                tilt_speed_deg_per_sec: 240.0,
-                beam_angle_min_deg: 10.0,
-                beam_angle_max_deg: 28.0,
-                max_lumens: 12000.0,
-            },
-            modes: vec![FixtureMode {
-                name: "13ch 16-bit".to_string(),
-                channel_count: 13,
-                channels: vec![
-                    ChannelSpec {
-                        name: "Pan".to_string(),
-                        role: ChannelRole::Pan,
-                        offset: 0,
-                        fine_offset: Some(1),
-                        segment: 0,
-                        default_value: 128,
-                        color_wheel_slots: vec![],
-                        shutter_range: None,
-                    },
-                    ChannelSpec {
-                        name: "Tilt".to_string(),
-                        role: ChannelRole::Tilt,
-                        offset: 2,
-                        fine_offset: Some(3),
-                        segment: 0,
-                        default_value: 128,
-                        color_wheel_slots: vec![],
-                        shutter_range: None,
-                    },
-                    ChannelSpec {
-                        name: "Dimmer".to_string(),
-                        role: ChannelRole::Dimmer,
-                        offset: 4,
-                        fine_offset: Some(5),
-                        segment: 0,
-                        default_value: 0,
-                        color_wheel_slots: vec![],
-                        shutter_range: None,
-                    },
-                    ChannelSpec {
-                        name: "Shutter / Strobe".to_string(),
-                        role: ChannelRole::ShutterStrobe,
-                        offset: 6,
-                        fine_offset: None,
-                        segment: 0,
-                        default_value: 255,
-                        color_wheel_slots: vec![],
-                        shutter_range: Some(ShutterRange {
-                            closed_value: 0,
-                            open_value: 255,
-                            strobe_start: 16,
-                            strobe_end: 239,
-                            strobe_min_hz: 1.0,
-                            strobe_max_hz: 18.0,
-                        }),
-                    },
-                    ChannelSpec {
-                        name: "Red".to_string(),
-                        role: ChannelRole::Red,
-                        offset: 7,
-                        fine_offset: None,
-                        segment: 0,
-                        default_value: 255,
-                        color_wheel_slots: vec![],
-                        shutter_range: None,
-                    },
-                    ChannelSpec {
-                        name: "Green".to_string(),
-                        role: ChannelRole::Green,
-                        offset: 8,
-                        fine_offset: None,
-                        segment: 0,
-                        default_value: 255,
-                        color_wheel_slots: vec![],
-                        shutter_range: None,
-                    },
-                    ChannelSpec {
-                        name: "Blue".to_string(),
-                        role: ChannelRole::Blue,
-                        offset: 9,
-                        fine_offset: None,
-                        segment: 0,
-                        default_value: 255,
-                        color_wheel_slots: vec![],
-                        shutter_range: None,
-                    },
-                    ChannelSpec {
-                        name: "White".to_string(),
-                        role: ChannelRole::White,
-                        offset: 10,
-                        fine_offset: None,
-                        segment: 0,
-                        default_value: 0,
-                        color_wheel_slots: vec![],
-                        shutter_range: None,
-                    },
-                    ChannelSpec {
-                        name: "Zoom".to_string(),
-                        role: ChannelRole::Zoom,
-                        offset: 11,
-                        fine_offset: None,
-                        segment: 0,
-                        default_value: 96,
-                        color_wheel_slots: vec![],
-                        shutter_range: None,
-                    },
-                    ChannelSpec {
-                        name: "Gobo".to_string(),
-                        role: ChannelRole::Gobo,
-                        offset: 12,
-                        fine_offset: None,
-                        segment: 0,
-                        default_value: 0,
-                        color_wheel_slots: vec![],
-                        shutter_range: None,
-                    },
-                ],
-            }],
-            ofl_source: None,
-        }
     }
 }

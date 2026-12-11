@@ -8,6 +8,7 @@ export interface DecodedDmxFixture {
   tiltDeg: number;
   color: [number, number, number];
   beamAngleDeg: number;
+  motorSpeedNorm: number;
 }
 
 export function findMode(profile: FixtureProfile, modeName: string): FixtureMode | undefined {
@@ -41,6 +42,7 @@ export function decodeFixtureFromDmx(
     color: [1, 1, 1],
     beamAngleDeg:
       (profile.physical.beamAngleMinDeg + profile.physical.beamAngleMaxDeg) * 0.5,
+    motorSpeedNorm: 0,
   };
 
   if (!dmx || dmx.length < 512) return result;
@@ -52,6 +54,8 @@ export function decodeFixtureFromDmx(
 
   let hasDimmer = false;
   let hasRgb = false;
+  let motorEnabled = false;
+  let speedNorm = 0.35;
   let r = 0;
   let g = 0;
   let b = 0;
@@ -92,9 +96,11 @@ export function decodeFixtureFromDmx(
           strobeEnd: 239,
           strobeMinHz: 1,
           strobeMaxHz: 20,
+          hasClosedState: true,
         };
+        const hasClosed = sr.hasClosedState ?? true;
         const val = dmx[coarseIdx];
-        if (val === sr.closedValue || (val < sr.strobeStart && val !== sr.openValue)) {
+        if (hasClosed && (val === sr.closedValue || (val < sr.strobeStart && val !== sr.openValue))) {
           result.shutterOpen = false;
           result.strobeHz = 0;
         } else if (val >= sr.strobeStart && val <= sr.strobeEnd) {
@@ -105,6 +111,55 @@ export function decodeFixtureFromDmx(
         } else {
           result.shutterOpen = true;
           result.strobeHz = 0;
+        }
+        break;
+      }
+      case "dimmerStrobeCombo": {
+        hasDimmer = true;
+        const spec = ch.dimmerStrobe ?? {
+          closedEnd: 7,
+          dimmerStart: 8,
+          dimmerEnd: 134,
+          dimmerInverted: true,
+          strobeStart: 135,
+          strobeEnd: 239,
+          strobeMinHz: 1,
+          strobeMaxHz: 10,
+          openStart: 240,
+        };
+        const val = dmx[coarseIdx];
+        if (val <= spec.closedEnd) {
+          result.dimmer = 0;
+          result.shutterOpen = false;
+          result.strobeHz = 0;
+        } else if (val >= spec.dimmerStart && val <= spec.dimmerEnd) {
+          const span = Math.max(spec.dimmerEnd - spec.dimmerStart, 1);
+          const t = (val - spec.dimmerStart) / span;
+          result.dimmer = spec.dimmerInverted ? 1 - t : t;
+          result.shutterOpen = true;
+          result.strobeHz = 0;
+        } else if (val >= spec.strobeStart && val <= spec.strobeEnd) {
+          const span = Math.max(spec.strobeEnd - spec.strobeStart, 1);
+          const t = (val - spec.strobeStart) / span;
+          result.dimmer = 1;
+          result.shutterOpen = true;
+          result.strobeHz = spec.strobeMinHz + t * (spec.strobeMaxHz - spec.strobeMinHz);
+        } else {
+          result.dimmer = 1;
+          result.shutterOpen = true;
+          result.strobeHz = 0;
+        }
+        break;
+      }
+      case "laserMode": {
+        hasDimmer = true;
+        const val = dmx[coarseIdx];
+        if (val < 50) {
+          result.dimmer = 0;
+          result.shutterOpen = false;
+        } else {
+          result.dimmer = 1;
+          result.shutterOpen = true;
         }
         break;
       }
@@ -140,19 +195,29 @@ export function decodeFixtureFromDmx(
           z * (profile.physical.beamAngleMaxDeg - profile.physical.beamAngleMinDeg);
         break;
       }
+      case "motor":
+        motorEnabled = dmx[coarseIdx] >= 96;
+        break;
+      case "speed":
+        speedNorm = dmx[coarseIdx] / 255;
+        break;
       default:
         break;
     }
   }
 
+  result.motorSpeedNorm = motorEnabled ? Math.max(0.1, speedNorm) : 0;
+
   if (hasRgb) {
-    result.color = [
-      Math.min(1, r + w),
-      Math.min(1, g + w),
-      Math.min(1, b + w),
-    ];
+    const cr = Math.min(1, r + w);
+    const cg = Math.min(1, g + w);
+    const cb = Math.min(1, b + w);
     if (!hasDimmer) {
-      result.dimmer = Math.max(result.color[0], result.color[1], result.color[2]);
+      const maxC = Math.max(cr, cg, cb);
+      result.dimmer = maxC;
+      result.color = maxC > 0.001 ? [cr / maxC, cg / maxC, cb / maxC] : [0, 0, 0];
+    } else {
+      result.color = [cr, cg, cb];
     }
   }
 

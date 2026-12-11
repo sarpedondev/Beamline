@@ -216,6 +216,19 @@ pub fn save_project(
 }
 
 #[tauri::command]
+pub fn reset_default_project(engine: State<'_, EngineHandle>) -> EngineSnapshot {
+    {
+        let mut guard = engine.data.lock().expect("engine mutex poisoned");
+        let project = Project::default_mvp();
+        guard.base_states = crate::engine::default_base_states(&project);
+        guard.overrides.clear();
+        guard.active_phase_id = None;
+        guard.project = project;
+    }
+    engine.snapshot()
+}
+
+#[tauri::command]
 pub fn load_project(
     engine: State<'_, EngineHandle>,
     directory: String,
