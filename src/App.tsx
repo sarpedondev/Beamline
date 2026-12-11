@@ -1,50 +1,362 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
-import { invoke } from "@tauri-apps/api/core";
-import "./App.css";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  Activity,
+  Check,
+  Power,
+  Radio,
+  Save,
+  Sliders,
+  Sparkles,
+  Wrench,
+} from "lucide-react";
+import type { EngineSnapshot } from "./types/beamline";
+import { api } from "./lib/tauri";
+import { Button } from "./components/ui/button";
+import { Slider } from "./components/ui/slider";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
+import { StageVisualizer } from "./components/visualizer/StageVisualizer";
+import { LiveControlPanel } from "./components/console/LiveControlPanel";
+import { EffectsPanel } from "./components/console/EffectsPanel";
+import { PatchPanel } from "./components/console/PatchPanel";
+import { OutputPanel } from "./components/console/OutputPanel";
+import { DmxMonitor } from "./components/console/DmxMonitor";
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+const EMPTY_UNIVERSE = new Uint8Array(512);
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
+export function App() {
+  const [snapshot, setSnapshot] = useState<EngineSnapshot | null>(null);
+  const [selectedPatchId, setSelectedPatchId] = useState<string | null>(null);
+  const [monitorOpen, setMonitorOpen] = useState(true);
+  const [monitorDmx, setMonitorDmx] = useState<Uint8Array>(EMPTY_UNIVERSE);
+  const [savedNotice, setSavedNotice] = useState(false);
+
+  // Shared mutable DMX universe map for zero-re-render 60fps Three.js consumption
+  const dmxRef = useRef<Map<number, Uint8Array>>(new Map());
+  const monitorOpenRef = useRef(monitorOpen);
+  monitorOpenRef.current = monitorOpen;
+
+  // Initial load from Rust engine
+  useEffect(() => {
+    let mounted = true;
+    api
+      .getEngineSnapshot()
+      .then((snap) => {
+        if (!mounted) return;
+        setSnapshot(snap);
+        if (snap.project.patch[0]) {
+          setSelectedPatchId(snap.project.patch[0].id);
+        }
+      })
+      .catch(console.error);
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  // Poll binary DMX frame from Rust at ~33 Hz without re-rendering Three.js React tree
+  useEffect(() => {
+    let active = true;
+    let inFlight = false;
+    let monitorTick = 0;
+
+    const timer = window.setInterval(async () => {
+      if (!active || inFlight) return;
+      inFlight = true;
+      try {
+        const frame = await api.getDmxFrame();
+        if (!active) return;
+        dmxRef.current = frame;
+        monitorTick++;
+        if (monitorOpenRef.current && monitorTick % 2 === 0) {
+          const u1 = frame.get(1);
+          if (u1) setMonitorDmx(new Uint8Array(u1));
+        }
+      } catch {
+        // Ignore transient errors during hot reload
+      } finally {
+        inFlight = false;
+      }
+    }, 30);
+
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const toggleBlackout = useCallback(() => {
+    if (!snapshot) return;
+    api.setBlackout(!snapshot.blackout).then(setSnapshot).catch(console.error);
+  }, [snapshot]);
+
+  // Spacebar toggles blackout when not typing in an input
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "Space") return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      e.preventDefault();
+      toggleBlackout();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [toggleBlackout]);
+
+  const handleSaveProject = async () => {
+    try {
+      const next = await api.saveProject();
+      setSnapshot(next);
+      setSavedNotice(true);
+      window.setTimeout(() => setSavedNotice(false), 1600);
+    } catch (err) {
+      console.error(err);
+    }
+  };
+
+  if (!snapshot) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-[#09090b] text-xs text-zinc-500">
+        Beamline Engine wird gestartet…
+      </div>
+    );
   }
 
+  const outputActive =
+    snapshot.outputConfig.enabled && snapshot.outputConfig.protocol !== "none";
+
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#09090b] text-zinc-200">
+      {/* Minimal Top Bar */}
+      <header className="flex h-11 shrink-0 items-center justify-between gap-3 border-b border-zinc-800/80 bg-zinc-950/90 px-3">
+        {/* Brand & Save */}
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2">
+            <div className="h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.8)]" />
+            <span className="text-xs font-semibold tracking-wide text-zinc-100">
+              BEAMLINE
+            </span>
+          </div>
 
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
+          <span className="hidden text-[11px] text-zinc-600 sm:inline">/</span>
+          <span className="hidden truncate text-xs text-zinc-400 sm:inline">
+            {snapshot.project.meta.name}
+          </span>
+
+          <Button size="xs" variant="ghost" onClick={handleSaveProject} title="Projekt speichern">
+            {savedNotice ? (
+              <Check className="h-3 w-3 text-emerald-400" />
+            ) : (
+              <Save className="h-3 w-3" />
+            )}
+            <span className="hidden md:inline">{savedNotice ? "Gespeichert" : "Speichern"}</span>
+          </Button>
+        </div>
+
+        {/* Center / Right Console Master Strip */}
+        <div className="flex items-center gap-3">
+          {/* BPM */}
+          <div className="flex items-center gap-1 rounded-md border border-zinc-800 bg-zinc-900/70 px-1.5 py-0.5">
+            <button
+              onClick={() =>
+                api
+                  .setBpm(Math.max(40, snapshot.project.meta.bpm - 1))
+                  .then(setSnapshot)
+              }
+              className="px-1 text-xs text-zinc-400 hover:text-zinc-100 cursor-pointer"
+            >
+              −
+            </button>
+            <span className="min-w-[54px] text-center font-mono text-[11px] text-zinc-200 tabular-nums">
+              {snapshot.project.meta.bpm.toFixed(0)} BPM
+            </span>
+            <button
+              onClick={() =>
+                api
+                  .setBpm(Math.min(240, snapshot.project.meta.bpm + 1))
+                  .then(setSnapshot)
+              }
+              className="px-1 text-xs text-zinc-400 hover:text-zinc-100 cursor-pointer"
+            >
+              +
+            </button>
+          </div>
+
+          {/* Output indicator */}
+          <div
+            className="hidden items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900/60 px-2 py-1 text-[10px] text-zinc-400 lg:flex"
+            title={
+              outputActive
+                ? `${snapshot.outputConfig.protocol.toUpperCase()} → ${snapshot.outputConfig.targetHost}:${snapshot.outputConfig.port}`
+                : "DMX-Ausgabe deaktiviert (nur Visualizer)"
+            }
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                outputActive ? "bg-emerald-400" : "bg-zinc-600"
+              }`}
+            />
+            <span className="uppercase tracking-wider">
+              {outputActive ? snapshot.outputConfig.protocol : "Previz"}
+            </span>
+          </div>
+
+          {/* Grand Master */}
+          <div className="hidden w-28 items-center gap-2 sm:flex">
+            <span className="text-[10px] uppercase tracking-wider text-zinc-500">GM</span>
+            <Slider
+              accent="amber"
+              min={0}
+              max={1}
+              step={0.01}
+              value={[snapshot.grandMaster]}
+              onValueChange={([v]) => api.setGrandMaster(v).then(setSnapshot)}
+            />
+            <span className="w-7 text-right font-mono text-[10px] text-zinc-400 tabular-nums">
+              {Math.round(snapshot.grandMaster * 100)}
+            </span>
+          </div>
+
+          {/* Blackout Button */}
+          <Button
+            size="sm"
+            variant={snapshot.blackout ? "danger" : "secondary"}
+            onClick={toggleBlackout}
+            title="Blackout (Leertaste)"
+            className="min-w-[92px] font-semibold tracking-wide"
+          >
+            <Power className="h-3.5 w-3.5" />
+            BLACKOUT
+          </Button>
+        </div>
+      </header>
+
+      {/* Main Workspace */}
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        {/* Left / Center: 3D Stage Visualizer + Live DMX Monitor */}
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="min-h-0 flex-1">
+            <StageVisualizer
+              fixtures={snapshot.project.fixtures}
+              patch={snapshot.project.patch}
+              stage={snapshot.project.stage}
+              selectedPatchId={selectedPatchId}
+              onSelectPatch={setSelectedPatchId}
+              dmxRef={dmxRef}
+              blackout={snapshot.blackout}
+              fps={snapshot.fps}
+            />
+          </div>
+
+          <DmxMonitor
+            open={monitorOpen}
+            onToggle={() => setMonitorOpen((v) => !v)}
+            universe={1}
+            dmxValues={monitorDmx}
+            patch={snapshot.project.patch}
+            fixtures={snapshot.project.fixtures}
+          />
+        </main>
+
+        {/* Right Minimal Inspector Dock */}
+        <aside className="flex w-[320px] shrink-0 flex-col border-l border-zinc-800/80 bg-zinc-950/90 lg:w-[344px]">
+          <Tabs defaultValue="live" className="flex min-h-0 flex-1 flex-col">
+            <div className="border-b border-zinc-800/80 p-2">
+              <TabsList>
+                <TabsTrigger value="live">
+                  <Sliders className="h-3 w-3" />
+                  Live
+                </TabsTrigger>
+                <TabsTrigger value="effects">
+                  <Sparkles className="h-3 w-3" />
+                  Effekte
+                </TabsTrigger>
+                <TabsTrigger value="patch">
+                  <Wrench className="h-3 w-3" />
+                  Patch
+                </TabsTrigger>
+                <TabsTrigger value="output">
+                  <Radio className="h-3 w-3" />
+                  Output
+                </TabsTrigger>
+              </TabsList>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto p-3">
+              <TabsContent value="live">
+                <LiveControlPanel
+                  patch={snapshot.project.patch}
+                  fixtures={snapshot.project.fixtures}
+                  selectedPatchId={selectedPatchId}
+                  onSelectPatch={setSelectedPatchId}
+                  baseStates={snapshot.baseStates}
+                  stage={snapshot.project.stage}
+                  onUpdateBaseState={(patchId, state) =>
+                    api.setFixtureBaseState(patchId, state).then(setSnapshot)
+                  }
+                  onUpdateStage={(stage) => api.setStageConfig(stage).then(setSnapshot)}
+                />
+              </TabsContent>
+
+              <TabsContent value="effects">
+                <EffectsPanel
+                  effects={snapshot.project.effects}
+                  shows={snapshot.project.shows}
+                  activePhaseId={snapshot.activePhaseId}
+                  mib={snapshot.project.meta.mib}
+                  onUpdateEffect={(fx) => api.upsertEffect(fx).then(setSnapshot)}
+                  onSelectPhase={(pid) => api.setActivePhase(pid).then(setSnapshot)}
+                  onUpdateMib={(mib) => api.setMibConfig(mib).then(setSnapshot)}
+                />
+              </TabsContent>
+
+              <TabsContent value="patch">
+                <PatchPanel
+                  fixtures={snapshot.project.fixtures}
+                  patch={snapshot.project.patch}
+                  conflicts={snapshot.conflicts}
+                  selectedPatchId={selectedPatchId}
+                  onSelectPatch={setSelectedPatchId}
+                  onUpsertPatch={(entry) => api.upsertPatchEntry(entry).then(setSnapshot)}
+                  onRemovePatch={(patchId) => {
+                    api.removePatchEntry(patchId).then((next) => {
+                      setSnapshot(next);
+                      if (selectedPatchId === patchId) {
+                        setSelectedPatchId(next.project.patch[0]?.id ?? null);
+                      }
+                    });
+                  }}
+                  onUpsertFixture={(profile) =>
+                    api.upsertFixtureProfile(profile).then(setSnapshot)
+                  }
+                  onImportOfl={async (oflJson, manufacturer) => {
+                    const next = await api.importOflFixture(oflJson, manufacturer);
+                    setSnapshot(next);
+                  }}
+                />
+              </TabsContent>
+
+              <TabsContent value="output">
+                <OutputPanel
+                  config={snapshot.outputConfig}
+                  lastError={snapshot.lastOutputError}
+                  projectDir={snapshot.projectDir}
+                  onUpdateConfig={(cfg) => api.setOutputConfig(cfg).then(setSnapshot)}
+                />
+              </TabsContent>
+            </div>
+
+            {/* Minimal Status Footer */}
+            <div className="flex h-7 shrink-0 items-center justify-between border-t border-zinc-800/80 px-3 text-[10px] text-zinc-500">
+              <div className="flex items-center gap-1.5">
+                <Activity className="h-3 w-3 text-zinc-600" />
+                <span>{snapshot.project.patch.length} Fixtures</span>
+              </div>
+              <span className="font-mono">Space = Blackout</span>
+            </div>
+          </Tabs>
+        </aside>
       </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
-    </main>
+    </div>
   );
 }
 

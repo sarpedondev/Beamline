@@ -1,0 +1,449 @@
+import { useState } from "react";
+import { AlertTriangle, FileUp, Plus, Trash2 } from "lucide-react";
+import type { FixtureProfile, PatchConflict, PatchEntry } from "../../types/beamline";
+import { findMode } from "../../lib/dmxDecoder";
+import { Button } from "../ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "../ui/dialog";
+import { Input } from "../ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
+import { Switch } from "../ui/switch";
+
+interface PatchPanelProps {
+  fixtures: FixtureProfile[];
+  patch: PatchEntry[];
+  conflicts: PatchConflict[];
+  selectedPatchId: string | null;
+  onSelectPatch: (id: string) => void;
+  onUpsertPatch: (entry: PatchEntry) => void;
+  onRemovePatch: (patchId: string) => void;
+  onUpsertFixture: (profile: FixtureProfile) => void;
+  onImportOfl: (oflJson: string, manufacturer?: string) => Promise<void>;
+}
+
+export function PatchPanel({
+  fixtures,
+  patch,
+  conflicts,
+  selectedPatchId,
+  onSelectPatch,
+  onUpsertPatch,
+  onRemovePatch,
+  onUpsertFixture,
+  onImportOfl,
+}: PatchPanelProps) {
+  const [oflOpen, setOflOpen] = useState(false);
+  const [oflJson, setOflJson] = useState("");
+  const [oflManufacturer, setOflManufacturer] = useState("");
+  const [oflError, setOflError] = useState<string | null>(null);
+
+  const selected = patch.find((p) => p.id === selectedPatchId) ?? patch[0] ?? null;
+  const selectedProfile = selected
+    ? fixtures.find((f) => f.id === selected.fixtureId)
+    : undefined;
+
+  const handleAddFixture = () => {
+    const profile = fixtures[0];
+    if (!profile) return;
+    const mode = profile.modes[0];
+    if (!mode) return;
+
+    // Pick next free DMX address in universe 1
+    let nextAddr = 1;
+    for (const entry of patch) {
+      if (entry.universe !== 1) continue;
+      const p = fixtures.find((f) => f.id === entry.fixtureId);
+      const m = p ? findMode(p, entry.modeName) : undefined;
+      const end = entry.address + (m?.channelCount ?? 1);
+      if (end > nextAddr) nextAddr = end;
+    }
+
+    const index = patch.length + 1;
+    const offsetX = ((index % 2 === 0 ? 1 : -1) * Math.ceil(index / 2)) * 1.4;
+    const newEntry: PatchEntry = {
+      id: `fx-${Date.now()}`,
+      name: `MH Spot ${String(index).padStart(2, "0")}`,
+      fixtureId: profile.id,
+      modeName: mode.name,
+      universe: 1,
+      address: Math.min(nextAddr, 512),
+      position: [Math.max(-3.6, Math.min(3.6, offsetX)), 4.2, -1.8],
+      rotation: [180, 0, 0],
+      panInvert: false,
+      tiltInvert: false,
+      panOffsetDeg: 0,
+      tiltOffsetDeg: 0,
+      groups: ["moving-heads", "back-truss"],
+    };
+    onUpsertPatch(newEntry);
+    onSelectPatch(newEntry.id);
+  };
+
+  const handleImportSubmit = async () => {
+    setOflError(null);
+    try {
+      await onImportOfl(oflJson, oflManufacturer);
+      setOflJson("");
+      setOflManufacturer("");
+      setOflOpen(false);
+    } catch (err) {
+      setOflError(String(err));
+    }
+  };
+
+  const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        setOflJson(reader.result);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const updatePatch = (partial: Partial<PatchEntry>) => {
+    if (!selected) return;
+    onUpsertPatch({ ...selected, ...partial });
+  };
+
+  const updatePhysical = (partial: Partial<FixtureProfile["physical"]>) => {
+    if (!selectedProfile) return;
+    onUpsertFixture({
+      ...selectedProfile,
+      physical: { ...selectedProfile.physical, ...partial },
+    });
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Actions */}
+      <div className="flex items-center gap-1.5">
+        <Button size="sm" variant="default" className="flex-1" onClick={handleAddFixture}>
+          <Plus className="h-3.5 w-3.5" />
+          Fixture patchen
+        </Button>
+
+        <Dialog open={oflOpen} onOpenChange={setOflOpen}>
+          <DialogTrigger asChild>
+            <Button size="sm" variant="secondary">
+              <FileUp className="h-3.5 w-3.5" />
+              OFL Import
+            </Button>
+          </DialogTrigger>
+          <DialogContent>
+            <DialogTitle>Open Fixture Library (OFL) importieren</DialogTitle>
+            <DialogDescription>
+              Lade eine OFL-JSON-Datei hoch oder füge den JSON-Inhalt ein. Beamline übernimmt
+              Kanäle, 16-Bit-Aliases, Farbräder, Shutter und Abstrahlwinkel.
+            </DialogDescription>
+            <div className="mt-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <Input
+                  placeholder="Hersteller (optional, z. B. Stairville)"
+                  value={oflManufacturer}
+                  onChange={(e) => setOflManufacturer(e.target.value)}
+                />
+                <label className="shrink-0">
+                  <input
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={handleFileUpload}
+                    className="hidden"
+                  />
+                  <span className="inline-flex h-7 items-center rounded-md border border-zinc-800 bg-zinc-900 px-2.5 text-xs text-zinc-200 hover:bg-zinc-800 cursor-pointer">
+                    Datei wählen
+                  </span>
+                </label>
+              </div>
+              <textarea
+                rows={8}
+                placeholder='{"name": "MH-X25 LED", "categories": ["Moving Head"], ...}'
+                value={oflJson}
+                onChange={(e) => setOflJson(e.target.value)}
+                className="w-full rounded-md border border-zinc-800 bg-zinc-900 p-2.5 font-mono text-[11px] text-zinc-200 placeholder:text-zinc-600 focus:border-zinc-600 focus:outline-none"
+              />
+              {oflError && (
+                <div className="rounded border border-red-500/40 bg-red-500/10 px-2.5 py-1.5 text-xs text-red-400">
+                  {oflError}
+                </div>
+              )}
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" onClick={() => setOflOpen(false)}>
+                  Abbrechen
+                </Button>
+                <Button variant="default" disabled={!oflJson.trim()} onClick={handleImportSubmit}>
+                  Importieren
+                </Button>
+              </div>
+            </div>
+          </DialogContent>
+        </Dialog>
+      </div>
+
+      {/* Conflicts */}
+      {conflicts.length > 0 && (
+        <div className="space-y-1 rounded-md border border-red-500/40 bg-red-500/10 p-2.5">
+          {conflicts.map((c, idx) => (
+            <div key={idx} className="flex items-start gap-1.5 text-[11px] text-red-300">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>{c.message}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Patched Fixtures List */}
+      <div className="space-y-1">
+        {patch.map((entry) => {
+          const prof = fixtures.find((f) => f.id === entry.fixtureId);
+          const mode = prof ? findMode(prof, entry.modeName) : undefined;
+          const endAddr = entry.address + (mode?.channelCount ?? 1) - 1;
+          const isSel = entry.id === selected?.id;
+
+          return (
+            <div
+              key={entry.id}
+              onClick={() => onSelectPatch(entry.id)}
+              className={`flex items-center justify-between rounded-md border px-2.5 py-2 text-xs transition-colors cursor-pointer ${
+                isSel
+                  ? "border-amber-500/40 bg-amber-500/10 text-zinc-100"
+                  : "border-zinc-800/80 bg-zinc-900/40 text-zinc-300 hover:border-zinc-700"
+              }`}
+            >
+              <div className="min-w-0">
+                <div className="truncate font-medium">{entry.name}</div>
+                <div className="truncate text-[10px] text-zinc-500">
+                  {prof?.name ?? entry.fixtureId} · {entry.modeName}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="font-mono text-[10px] text-zinc-400 tabular-nums">
+                  U{entry.universe} · {entry.address}–{endAddr}
+                </span>
+                {patch.length > 1 && (
+                  <button
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onRemovePatch(entry.id);
+                    }}
+                    className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-red-400 cursor-pointer"
+                    title="Entfernen"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Selected Patch Details */}
+      {selected && selectedProfile && (
+        <div className="space-y-3 rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3">
+          <div className="text-[11px] font-medium text-zinc-400">Patch & 3D-Position</div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <label className="col-span-2 space-y-1">
+              <span className="text-[10px] text-zinc-500">Name</span>
+              <Input
+                value={selected.name}
+                onChange={(e) => updatePatch({ name: e.target.value })}
+              />
+            </label>
+
+            <label className="col-span-2 space-y-1">
+              <span className="text-[10px] text-zinc-500">Profil</span>
+              <Select
+                value={selected.fixtureId}
+                onValueChange={(fid) => {
+                  const prof = fixtures.find((f) => f.id === fid);
+                  updatePatch({
+                    fixtureId: fid,
+                    modeName: prof?.modes[0]?.name ?? selected.modeName,
+                  });
+                }}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {fixtures.map((f) => (
+                    <SelectItem key={f.id} value={f.id}>
+                      {f.manufacturer} {f.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-[10px] text-zinc-500">Universe</span>
+              <Input
+                type="number"
+                min={1}
+                max={63999}
+                value={selected.universe}
+                onChange={(e) =>
+                  updatePatch({ universe: Math.max(1, Number(e.target.value) || 1) })
+                }
+              />
+            </label>
+
+            <label className="space-y-1">
+              <span className="text-[10px] text-zinc-500">DMX-Adresse</span>
+              <Input
+                type="number"
+                min={1}
+                max={512}
+                value={selected.address}
+                onChange={(e) =>
+                  updatePatch({
+                    address: Math.min(512, Math.max(1, Number(e.target.value) || 1)),
+                  })
+                }
+              />
+            </label>
+          </div>
+
+          {/* 3D Position */}
+          <div className="space-y-1">
+            <span className="text-[10px] text-zinc-500">Position (m: X / Y / Z)</span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[0, 1, 2].map((axis) => (
+                <Input
+                  key={axis}
+                  type="number"
+                  step={0.1}
+                  value={selected.position[axis]}
+                  onChange={(e) => {
+                    const next: [number, number, number] = [...selected.position];
+                    next[axis] = Number(e.target.value) || 0;
+                    updatePatch({ position: next });
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* 3D Rotation */}
+          <div className="space-y-1">
+            <span className="text-[10px] text-zinc-500">Rotation (°: RX / RY / RZ)</span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {[0, 1, 2].map((axis) => (
+                <Input
+                  key={axis}
+                  type="number"
+                  step={15}
+                  value={selected.rotation[axis]}
+                  onChange={(e) => {
+                    const next: [number, number, number] = [...selected.rotation];
+                    next[axis] = Number(e.target.value) || 0;
+                    updatePatch({ rotation: next });
+                  }}
+                />
+              ))}
+            </div>
+          </div>
+
+          {/* Invert */}
+          <div className="flex items-center justify-between pt-1">
+            <span className="text-[11px] text-zinc-400">Pan invertieren</span>
+            <Switch
+              checked={selected.panInvert}
+              onCheckedChange={(panInvert) => updatePatch({ panInvert })}
+            />
+          </div>
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] text-zinc-400">Tilt invertieren</span>
+            <Switch
+              checked={selected.tiltInvert}
+              onCheckedChange={(tiltInvert) => updatePatch({ tiltInvert })}
+            />
+          </div>
+
+          {/* Physical profile specs */}
+          <div className="space-y-2 border-t border-zinc-800/70 pt-2.5">
+            <div className="text-[11px] font-medium text-zinc-400">
+              Physik ({selectedProfile.name})
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="space-y-1">
+                <span className="text-[10px] text-zinc-500">Pan-Bereich (°)</span>
+                <Input
+                  type="number"
+                  value={selectedProfile.physical.panRangeDeg}
+                  onChange={(e) =>
+                    updatePhysical({ panRangeDeg: Math.max(10, Number(e.target.value) || 540) })
+                  }
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] text-zinc-500">Tilt-Bereich (°)</span>
+                <Input
+                  type="number"
+                  value={selectedProfile.physical.tiltRangeDeg}
+                  onChange={(e) =>
+                    updatePhysical({ tiltRangeDeg: Math.max(10, Number(e.target.value) || 270) })
+                  }
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] text-zinc-500">Pan-Speed (°/s)</span>
+                <Input
+                  type="number"
+                  value={selectedProfile.physical.panSpeedDegPerSec}
+                  onChange={(e) =>
+                    updatePhysical({
+                      panSpeedDegPerSec: Math.max(10, Number(e.target.value) || 320),
+                    })
+                  }
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] text-zinc-500">Tilt-Speed (°/s)</span>
+                <Input
+                  type="number"
+                  value={selectedProfile.physical.tiltSpeedDegPerSec}
+                  onChange={(e) =>
+                    updatePhysical({
+                      tiltSpeedDegPerSec: Math.max(10, Number(e.target.value) || 240),
+                    })
+                  }
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] text-zinc-500">Beam Min (°)</span>
+                <Input
+                  type="number"
+                  value={selectedProfile.physical.beamAngleMinDeg}
+                  onChange={(e) =>
+                    updatePhysical({
+                      beamAngleMinDeg: Math.max(1, Number(e.target.value) || 10),
+                    })
+                  }
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-[10px] text-zinc-500">Beam Max (°)</span>
+                <Input
+                  type="number"
+                  value={selectedProfile.physical.beamAngleMaxDeg}
+                  onChange={(e) =>
+                    updatePhysical({
+                      beamAngleMaxDeg: Math.max(
+                        selectedProfile.physical.beamAngleMinDeg,
+                        Number(e.target.value) || 28,
+                      ),
+                    })
+                  }
+                />
+              </label>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
