@@ -132,7 +132,11 @@ export function App() {
         {/* Brand & Save */}
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex items-center gap-2">
-            <div className="h-2 w-2 rounded-full bg-amber-400 shadow-[0_0_8px_rgba(245,158,11,0.8)]" />
+            <img
+              src="/beamline.svg"
+              alt="Beamline"
+              className="h-5 w-5 rounded-[5px] shadow-[0_0_10px_rgba(245,158,11,0.28)]"
+            />
             <span className="text-xs font-semibold tracking-wide text-zinc-100">
               BEAMLINE
             </span>
