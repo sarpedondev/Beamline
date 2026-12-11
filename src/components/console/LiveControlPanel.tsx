@@ -147,33 +147,37 @@ export function LiveControlPanel({
           />
         </div>
 
-        <div className="space-y-1">
-          <div className="flex items-center justify-between text-[11px]">
-            <span className="text-zinc-400">Zoom / Beam</span>
-            <span className="font-mono text-zinc-300 tabular-nums">
-              {beamDeg.toFixed(1)}°
-            </span>
+        {profile.physical.beamAngleMaxDeg > profile.physical.beamAngleMinDeg && (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-zinc-400">Zoom / Beam</span>
+              <span className="font-mono text-zinc-300 tabular-nums">
+                {beamDeg.toFixed(1)}°
+              </span>
+            </div>
+            <Slider
+              min={0}
+              max={1}
+              step={0.01}
+              value={[state.zoom]}
+              onValueChange={([v]) => update({ zoom: v })}
+            />
           </div>
-          <Slider
-            min={0}
-            max={1}
-            step={0.01}
-            value={[state.zoom]}
-            onValueChange={([v]) => update({ zoom: v })}
-          />
-        </div>
+        )}
       </div>
 
-      {/* Pan / Tilt XY Pad */}
-      <div className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3">
-        <PanTiltPad
-          panDeg={state.panDeg}
-          tiltDeg={state.tiltDeg}
-          panRangeDeg={profile.physical.panRangeDeg}
-          tiltRangeDeg={profile.physical.tiltRangeDeg}
-          onChange={(panDeg, tiltDeg) => update({ panDeg, tiltDeg })}
-        />
-      </div>
+      {/* Pan / Tilt XY Pad (Moving Heads & Laser X/Y) */}
+      {(profile.fixtureType === "movingHead" || profile.fixtureType === "laser") && (
+        <div className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3">
+          <PanTiltPad
+            panDeg={state.panDeg}
+            tiltDeg={state.tiltDeg}
+            panRangeDeg={profile.physical.panRangeDeg}
+            tiltRangeDeg={profile.physical.tiltRangeDeg}
+            onChange={(panDeg, tiltDeg) => update({ panDeg, tiltDeg })}
+          />
+        </div>
+      )}
 
       {/* Color Picker */}
       <div className="space-y-2 rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3">

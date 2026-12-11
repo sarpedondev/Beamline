@@ -278,6 +278,31 @@ export function PatchPanel({
               </Select>
             </label>
 
+            <label className="col-span-2 space-y-1">
+              <span className="text-[10px] text-zinc-500">DMX-Mode</span>
+              <Select
+                value={selected.modeName}
+                onValueChange={(modeName) => updatePatch({ modeName })}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {selectedProfile.modes.map((m) => (
+                    <SelectItem key={m.name} value={m.name}>
+                      {m.name} ({m.channelCount} Ch)
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+
+            {selectedProfile.notes && (
+              <div className="col-span-2 rounded border border-zinc-800 bg-zinc-950/70 px-2.5 py-1.5 text-[10px] leading-relaxed text-zinc-400">
+                {selectedProfile.notes}
+              </div>
+            )}
+
             <label className="space-y-1">
               <span className="text-[10px] text-zinc-500">Universe</span>
               <Input
