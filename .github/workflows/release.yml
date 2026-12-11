@@ -1,0 +1,80 @@
+name: Release Beamline
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ubuntu-22.04
+            args: ""
+          - platform: windows-latest
+            args: ""
+          - platform: macos-latest
+            args: "--target aarch64-apple-darwin"
+          - platform: macos-latest
+            args: "--target x86_64-apple-darwin"
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        if: matrix.platform == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            pkg-config \
+            patchelf \
+            xdg-utils
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+
+      - name: Install frontend dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build and upload Tauri release artifacts
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: "Beamline v__VERSION__"
+          releaseBody: |
+            ## Beamline v__VERSION__
+
+            ### Downloads
+            - **Windows:** `Beamline_*_x64-setup.exe` (NSIS Installer) oder `.msi`
+            - **Linux:** `Beamline_*_amd64.AppImage` (universell), `.deb` (Debian/Ubuntu) oder `.rpm` (Fedora)
+            - **macOS:** `Beamline_*_aarch64.dmg` (Apple Silicon M1–M4) oder `*_x64.dmg` (Intel)
+
+            > Hinweis: Da die Builds noch nicht kommerziell signiert sind, unter Windows ggf. bei SmartScreen auf *Weitere Informationen → Trotzdem ausführen* klicken und unter macOS per Rechtsklick → *Öffnen* starten.
+          releaseDraft: false
+          prerelease: false
+          args: ${{ matrix.args }}
