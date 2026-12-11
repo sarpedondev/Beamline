@@ -1,9 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+import { TransformControls } from "three/examples/jsm/controls/TransformControls.js";
+import {
+  ArrowDownToLine,
+  ArrowUpToLine,
+  Box,
+  Magnet,
+  MousePointer2,
+  Move,
+  RotateCw,
+} from "lucide-react";
 import type { FixtureProfile, FixtureType, PatchEntry, StageConfig } from "../../types/beamline";
 import { decodeFixtureFromDmx } from "../../lib/dmxDecoder";
 import { Button } from "../ui/button";
+import { Slider } from "../ui/slider";
 
 interface StageVisualizerProps {
   fixtures: FixtureProfile[];
@@ -11,6 +22,8 @@ interface StageVisualizerProps {
   stage: StageConfig;
   selectedPatchId: string | null;
   onSelectPatch: (id: string) => void;
+  onTransformPatch: (entry: PatchEntry) => void;
+  onUpdateStage: (stage: StageConfig) => void;
   dmxRef: React.MutableRefObject<Map<number, Uint8Array>>;
   blackout: boolean;
   fps: number;
@@ -418,6 +431,7 @@ function stepTowards(current: number, target: number, maxStep: number): number {
 }
 
 type CameraPreset = "foh" | "top" | "side" | "stage";
+type GizmoMode = "select" | "translate" | "rotate";
 
 const CAMERA_PRESETS: Record<
   CameraPreset,
@@ -429,12 +443,143 @@ const CAMERA_PRESETS: Record<
   stage: { pos: [-4.6, 2.2, 5.0], target: [0, 1.5, -1.2] },
 };
 
+function getStageTrussMetrics(stage: StageConfig) {
+  const width = Math.max(4, stage.widthM);
+  const depth = Math.max(4, stage.depthM);
+  const height = Math.max(2.5, stage.heightM);
+  const trussWidth = Math.max(2.4, Math.min(width - 1.2, width * 0.84));
+  const trussY = Math.max(2.0, height - 1.18);
+  const trussZ = -Math.max(1.0, depth * 0.225);
+  return { width, depth, height, trussWidth, trussY, trussZ };
+}
+
+function disposeGroup(group: THREE.Group) {
+  while (group.children.length > 0) {
+    const child = group.children[0];
+    group.remove(child);
+    child.traverse((obj) => {
+      if ((obj as THREE.Mesh).geometry) {
+        (obj as THREE.Mesh).geometry.dispose();
+      }
+      const mat = (obj as THREE.Mesh).material;
+      if (Array.isArray(mat)) {
+        mat.forEach((m) => m.dispose());
+      } else if (mat) {
+        mat.dispose();
+      }
+    });
+  }
+}
+
+function rebuildStageGeometry(stageGroup: THREE.Group, stage: StageConfig) {
+  disposeGroup(stageGroup);
+
+  const { width, depth, trussWidth, trussY, trussZ } = getStageTrussMetrics(stage);
+
+  // Stage floor
+  const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(width, depth),
+    new THREE.MeshStandardMaterial({
+      color: 0x0e0e12,
+      roughness: 0.62,
+      metalness: 0.28,
+    }),
+  );
+  floor.rotation.x = -Math.PI / 2;
+  stageGroup.add(floor);
+
+  // Crisp perimeter outline
+  const hw = width / 2;
+  const hd = depth / 2;
+  const borderPts = [
+    new THREE.Vector3(-hw, 0.005, -hd),
+    new THREE.Vector3(hw, 0.005, -hd),
+    new THREE.Vector3(hw, 0.005, hd),
+    new THREE.Vector3(-hw, 0.005, hd),
+  ];
+  const border = new THREE.LineLoop(
+    new THREE.BufferGeometry().setFromPoints(borderPts),
+    new THREE.LineBasicMaterial({ color: 0x3f3f46 }),
+  );
+  stageGroup.add(border);
+
+  // Adaptive 1m venue grid
+  const gridVerts: number[] = [];
+  const axisVerts: number[] = [];
+  const maxX = Math.floor(hw);
+  const maxZ = Math.floor(hd);
+
+  for (let x = -maxX; x <= maxX; x++) {
+    const target = x === 0 ? axisVerts : gridVerts;
+    target.push(x, 0.003, -hd, x, 0.003, hd);
+  }
+  for (let z = -maxZ; z <= maxZ; z++) {
+    const target = z === 0 ? axisVerts : gridVerts;
+    target.push(-hw, 0.003, z, hw, 0.003, z);
+  }
+
+  if (gridVerts.length > 0) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(gridVerts, 3));
+    stageGroup.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x18181b })));
+  }
+  if (axisVerts.length > 0) {
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(axisVerts, 3));
+    stageGroup.add(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0x27272a })));
+  }
+
+  // Adaptive Back Truss + Towers
+  const trussMat = new THREE.MeshStandardMaterial({
+    color: 0x3f3f46,
+    roughness: 0.35,
+    metalness: 0.85,
+  });
+  for (const dy of [-0.09, 0.09]) {
+    for (const dz of [-0.09, 0.09]) {
+      const bar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.018, 0.018, trussWidth, 8),
+        trussMat,
+      );
+      bar.rotation.z = Math.PI / 2;
+      bar.position.set(0, trussY + dy, trussZ + dz);
+      stageGroup.add(bar);
+    }
+  }
+  const towerMat = new THREE.MeshStandardMaterial({
+    color: 0x222228,
+    roughness: 0.45,
+    metalness: 0.75,
+  });
+  for (const sx of [-trussWidth / 2, trussWidth / 2]) {
+    const tower = new THREE.Mesh(new THREE.BoxGeometry(0.18, trussY, 0.18), towerMat);
+    tower.position.set(sx, trussY / 2, trussZ);
+    stageGroup.add(tower);
+  }
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function round1(n: number): number {
+  return Math.round(n * 10) / 10;
+}
+
+function normalizeDeg(deg: number): number {
+  let d = ((deg + 180) % 360 + 360) % 360 - 180;
+  if (Object.is(d, -0)) d = 0;
+  return round1(d);
+}
+
 export function StageVisualizer({
   fixtures,
   patch,
   stage,
   selectedPatchId,
   onSelectPatch,
+  onTransformPatch,
+  onUpdateStage,
   dmxRef,
   blackout,
   fps,
@@ -442,14 +587,43 @@ export function StageVisualizer({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const rigsRef = useRef<Map<string, FixtureRig>>(new Map());
   const sceneRef = useRef<THREE.Scene | null>(null);
+  const stageGroupRef = useRef<THREE.Group | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
+  const transformControlsRef = useRef<TransformControls | null>(null);
   const fogRef = useRef<THREE.FogExp2 | null>(null);
-
-  const latestProps = useRef({ fixtures, patch, stage, selectedPatchId });
-  latestProps.current = { fixtures, patch, stage, selectedPatchId };
+  const isDraggingRef = useRef(false);
+  const justDraggedRef = useRef(false);
 
   const [activePreset, setActivePreset] = useState<CameraPreset>("foh");
+  const [gizmoMode, setGizmoMode] = useState<GizmoMode>("select");
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [stageEditorOpen, setStageEditorOpen] = useState(false);
+  const [liveTransform, setLiveTransform] = useState<{
+    position: [number, number, number];
+    rotation: [number, number, number];
+  } | null>(null);
+
+  const latestProps = useRef({
+    fixtures,
+    patch,
+    stage,
+    selectedPatchId,
+    gizmoMode,
+    onSelectPatch,
+    onTransformPatch,
+  });
+  latestProps.current = {
+    fixtures,
+    patch,
+    stage,
+    selectedPatchId,
+    gizmoMode,
+    onSelectPatch,
+    onTransformPatch,
+  };
+
+  const selectedEntry = patch.find((p) => p.id === selectedPatchId) ?? null;
 
   const applyCameraPreset = (preset: CameraPreset) => {
     setActivePreset(preset);
@@ -462,6 +636,61 @@ export function StageVisualizer({
     ctrl.update();
   };
 
+  const syncTransformAttachment = useCallback(() => {
+    const tc = transformControlsRef.current;
+    if (!tc) return;
+    const { selectedPatchId: selId, gizmoMode: mode } = latestProps.current;
+    if (mode === "select" || !selId) {
+      tc.detach();
+      return;
+    }
+    const rig = rigsRef.current.get(selId);
+    if (!rig) {
+      tc.detach();
+      return;
+    }
+    tc.setMode(mode);
+    if (tc.object !== rig.root) {
+      tc.attach(rig.root);
+    }
+  }, []);
+
+  // Keyboard shortcuts for 3D Stage Editor (Q/Esc = Select, W/G = Move, R = Rotate)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+
+      const key = e.key.toLowerCase();
+      if (key === "q" || e.code === "Escape") {
+        setGizmoMode("select");
+      } else if (key === "w" || key === "g") {
+        setGizmoMode("translate");
+      } else if (key === "r") {
+        setGizmoMode("rotate");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  // Sync TransformControls mode, snap & attached fixture
+  useEffect(() => {
+    const tc = transformControlsRef.current;
+    if (!tc) return;
+    tc.setTranslationSnap(snapEnabled ? 0.25 : null);
+    tc.setRotationSnap(snapEnabled ? THREE.MathUtils.degToRad(15) : null);
+    syncTransformAttachment();
+  }, [selectedPatchId, gizmoMode, snapEnabled, patch, syncTransformAttachment]);
+
+  // Rebuild stage floor, grid & back truss when stage dimensions change
+  useEffect(() => {
+    if (!stageGroupRef.current) return;
+    rebuildStageGeometry(stageGroupRef.current, stage);
+  }, [stage.widthM, stage.depthM, stage.heightM]);
+
+  // Initialize Three.js WebGL scene once
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -477,7 +706,7 @@ export function StageVisualizer({
       46,
       Math.max(container.clientWidth, 1) / Math.max(container.clientHeight, 1),
       0.1,
-      60,
+      80,
     );
     camera.position.set(...CAMERA_PRESETS.foh.pos);
     cameraRef.current = camera;
@@ -496,11 +725,76 @@ export function StageVisualizer({
     controls.enableDamping = true;
     controls.dampingFactor = 0.07;
     controls.maxPolarAngle = Math.PI * 0.495;
-    controls.minDistance = 2.0;
-    controls.maxDistance = 24.0;
+    controls.minDistance = 1.8;
+    controls.maxDistance = 32.0;
     controls.target.set(...CAMERA_PRESETS.foh.target);
     controls.update();
     controlsRef.current = controls;
+
+    // 3D TransformControls Gizmo for interactive fixture placement
+    const transformControls = new TransformControls(camera, renderer.domElement);
+    transformControls.setSize(0.75);
+    transformControls.setTranslationSnap(0.25);
+    transformControls.setRotationSnap(THREE.MathUtils.degToRad(15));
+    scene.add(transformControls.getHelper());
+    transformControlsRef.current = transformControls;
+
+    const handleDraggingChanged = (event: { value: unknown }) => {
+      const dragging = Boolean(event.value);
+      isDraggingRef.current = dragging;
+      controls.enabled = !dragging;
+
+      if (!dragging) {
+        justDraggedRef.current = true;
+        window.setTimeout(() => {
+          justDraggedRef.current = false;
+        }, 60);
+
+        const obj = transformControls.object;
+        const { selectedPatchId: selId, patch: curPatch, onTransformPatch: commit } =
+          latestProps.current;
+        if (obj && selId) {
+          const entry = curPatch.find((p) => p.id === selId);
+          if (entry) {
+            obj.position.y = Math.max(0, obj.position.y);
+            const nextPos: [number, number, number] = [
+              round2(obj.position.x),
+              round2(obj.position.y),
+              round2(obj.position.z),
+            ];
+            const nextRot: [number, number, number] = [
+              normalizeDeg(THREE.MathUtils.radToDeg(obj.rotation.x)),
+              normalizeDeg(THREE.MathUtils.radToDeg(obj.rotation.y)),
+              normalizeDeg(THREE.MathUtils.radToDeg(obj.rotation.z)),
+            ];
+            commit({
+              ...entry,
+              position: nextPos,
+              rotation: nextRot,
+            });
+          }
+        }
+        setLiveTransform(null);
+      }
+    };
+
+    const handleObjectChange = () => {
+      if (!isDraggingRef.current) return;
+      const obj = transformControls.object;
+      if (!obj) return;
+      if (obj.position.y < 0) obj.position.y = 0;
+      setLiveTransform({
+        position: [round2(obj.position.x), round2(obj.position.y), round2(obj.position.z)],
+        rotation: [
+          normalizeDeg(THREE.MathUtils.radToDeg(obj.rotation.x)),
+          normalizeDeg(THREE.MathUtils.radToDeg(obj.rotation.y)),
+          normalizeDeg(THREE.MathUtils.radToDeg(obj.rotation.z)),
+        ],
+      });
+    };
+
+    transformControls.addEventListener("dragging-changed", handleDraggingChanged);
+    transformControls.addEventListener("objectChange", handleObjectChange);
 
     // Subtle venue lighting
     scene.add(new THREE.AmbientLight(0x9ca3af, 0.24));
@@ -508,59 +802,13 @@ export function StageVisualizer({
     keyRim.position.set(4, 8, 6);
     scene.add(keyRim);
 
-    // Stage floor
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(14, 10),
-      new THREE.MeshStandardMaterial({
-        color: 0x0e0e12,
-        roughness: 0.62,
-        metalness: 0.28,
-      }),
-    );
-    floor.rotation.x = -Math.PI / 2;
-    scene.add(floor);
+    // Dynamic Stage Group (floor, grid, perimeter, back truss)
+    const stageGroup = new THREE.Group();
+    scene.add(stageGroup);
+    stageGroupRef.current = stageGroup;
+    rebuildStageGeometry(stageGroup, latestProps.current.stage);
 
-    const grid = new THREE.GridHelper(14, 28, 0x27272a, 0x18181b);
-    grid.position.y = 0.002;
-    scene.add(grid);
-
-    // Back truss rig
-    const trussMat = new THREE.MeshStandardMaterial({
-      color: 0x3f3f46,
-      roughness: 0.35,
-      metalness: 0.85,
-    });
-    const trussGroup = new THREE.Group();
-    const trussWidth = 8.4;
-    const trussY = 4.32;
-    const trussZ = -1.8;
-
-    for (const dy of [-0.09, 0.09]) {
-      for (const dz of [-0.09, 0.09]) {
-        const bar = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.018, 0.018, trussWidth, 8),
-          trussMat,
-        );
-        bar.rotation.z = Math.PI / 2;
-        bar.position.set(0, trussY + dy, trussZ + dz);
-        trussGroup.add(bar);
-      }
-    }
-    for (const sx of [-trussWidth / 2, trussWidth / 2]) {
-      const tower = new THREE.Mesh(
-        new THREE.BoxGeometry(0.18, trussY, 0.18),
-        new THREE.MeshStandardMaterial({
-          color: 0x222228,
-          roughness: 0.45,
-          metalness: 0.75,
-        }),
-      );
-      tower.position.set(sx, trussY / 2, trussZ);
-      trussGroup.add(tower);
-    }
-    scene.add(trussGroup);
-
-    // Click-to-select fixture
+    // Click-to-select fixture (ignored when interacting with gizmo handles)
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let pointerDownPos = { x: 0, y: 0 };
@@ -569,6 +817,9 @@ export function StageVisualizer({
       pointerDownPos = { x: e.clientX, y: e.clientY };
     };
     const handlePointerUp = (e: PointerEvent) => {
+      if (isDraggingRef.current || justDraggedRef.current || transformControls.axis !== null) {
+        return;
+      }
       if (Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y) > 6) return;
       const rect = renderer.domElement.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -580,7 +831,7 @@ export function StageVisualizer({
         let obj: THREE.Object3D | null = hits[0].object;
         while (obj) {
           if (obj.userData.patchId) {
-            onSelectPatch(obj.userData.patchId as string);
+            latestProps.current.onSelectPatch(obj.userData.patchId as string);
             break;
           }
           obj = obj.parent;
@@ -612,18 +863,28 @@ export function StageVisualizer({
       lastTime = now;
       const timeSec = now * 0.001;
 
-      const { fixtures: curFixtures, patch: curPatch, stage: curStage, selectedPatchId: curSel } =
-        latestProps.current;
+      const {
+        fixtures: curFixtures,
+        patch: curPatch,
+        stage: curStage,
+        selectedPatchId: curSel,
+        gizmoMode: curMode,
+      } = latestProps.current;
 
       if (fogRef.current) {
         fogRef.current.density = 0.015 + curStage.hazeDensity * 0.045;
       }
 
       const activeIds = new Set(curPatch.map((p) => p.id));
+      let rigsChanged = false;
       for (const [id, rig] of rigsRef.current.entries()) {
         if (!activeIds.has(id)) {
+          if (transformControls.object === rig.root) {
+            transformControls.detach();
+          }
           scene.remove(rig.root);
           rigsRef.current.delete(id);
+          rigsChanged = true;
         }
       }
 
@@ -633,18 +894,27 @@ export function StageVisualizer({
 
         let rig = rigsRef.current.get(entry.id);
         if (!rig || rig.fixtureType !== profile.fixtureType) {
-          if (rig) scene.remove(rig.root);
+          if (rig) {
+            if (transformControls.object === rig.root) {
+              transformControls.detach();
+            }
+            scene.remove(rig.root);
+          }
           rig = createFixtureRig(entry.id, profile.fixtureType);
           rigsRef.current.set(entry.id, rig);
           scene.add(rig.root);
+          rigsChanged = true;
         }
 
-        rig.root.position.set(entry.position[0], entry.position[1], entry.position[2]);
-        rig.root.rotation.set(
-          THREE.MathUtils.degToRad(entry.rotation[0]),
-          THREE.MathUtils.degToRad(entry.rotation[1]),
-          THREE.MathUtils.degToRad(entry.rotation[2]),
-        );
+        // Preserve live gizmo ownership while user is actively dragging this fixture
+        if (!(isDraggingRef.current && entry.id === curSel)) {
+          rig.root.position.set(entry.position[0], entry.position[1], entry.position[2]);
+          rig.root.rotation.set(
+            THREE.MathUtils.degToRad(entry.rotation[0]),
+            THREE.MathUtils.degToRad(entry.rotation[1]),
+            THREE.MathUtils.degToRad(entry.rotation[2]),
+          );
+        }
         rig.selectRing.visible = entry.id === curSel;
 
         // Decode actual DMX universe bytes for this fixture
@@ -715,12 +985,10 @@ export function StageVisualizer({
           }
         } else if (rig.fixtureType === "beamEffect") {
           if (rig.spinner && decoded.motorSpeedNorm > 0 && effectiveDimmer > 0.002) {
-            // Up to ~50 RPM (~5.2 rad/s)
             rig.spinner.rotation.y += decoded.motorSpeedNorm * 3.8 * dt;
           }
           for (let i = 0; i < rig.beamMats.length; i++) {
             const mat = rig.beamMats[i];
-            // Slight warm/cool prism tint per facet while honoring DMX RGB
             const tint = i % 3 === 0 ? 1.0 : i % 3 === 1 ? 0.92 : 0.85;
             mat.uniforms.uColor.value.setRGB(r * tint, g * tint, b * tint);
             mat.uniforms.uIntensity.value = effectiveDimmer * 0.85;
@@ -729,7 +997,6 @@ export function StageVisualizer({
             rig.beamMeshes[i].visible = effectiveDimmer > 0.002;
           }
         } else if (rig.fixtureType === "laser") {
-          // Animated 30° max scan fan steered by X/Y pan/tilt and spread by Zoom
           const halfSpreadRad = THREE.MathUtils.degToRad(
             Math.min(30, Math.max(4, decoded.beamAngleDeg)) * 0.5,
           );
@@ -756,6 +1023,14 @@ export function StageVisualizer({
         rig.lensMat.color.setRGB(r * lensBoost, g * lensBoost, b * lensBoost);
       }
 
+      if (rigsChanged && curMode !== "select" && curSel) {
+        const selRig = rigsRef.current.get(curSel);
+        if (selRig) {
+          transformControls.setMode(curMode);
+          transformControls.attach(selRig.root);
+        }
+      }
+
       controls.update();
       renderer.render(scene, camera);
     };
@@ -767,6 +1042,13 @@ export function StageVisualizer({
       resizeObserver.disconnect();
       renderer.domElement.removeEventListener("pointerdown", handlePointerDown);
       renderer.domElement.removeEventListener("pointerup", handlePointerUp);
+      transformControls.removeEventListener("dragging-changed", handleDraggingChanged);
+      transformControls.removeEventListener("objectChange", handleObjectChange);
+      transformControls.detach();
+      transformControls.dispose();
+      transformControlsRef.current = null;
+      disposeGroup(stageGroup);
+      stageGroupRef.current = null;
       controls.dispose();
       renderer.dispose();
       rigsRef.current.clear();
@@ -776,10 +1058,33 @@ export function StageVisualizer({
     };
   }, []);
 
+  const handleSnapToTruss = () => {
+    if (!selectedEntry) return;
+    const { trussY, trussZ } = getStageTrussMetrics(stage);
+    onTransformPatch({
+      ...selectedEntry,
+      position: [selectedEntry.position[0], round2(trussY - 0.12), round2(trussZ)],
+      rotation: [180, 0, 0],
+    });
+  };
+
+  const handleSnapToFloor = () => {
+    if (!selectedEntry) return;
+    onTransformPatch({
+      ...selectedEntry,
+      position: [selectedEntry.position[0], 0.14, selectedEntry.position[2]],
+      rotation: [0, 0, 0],
+    });
+  };
+
+  const displayedPos = liveTransform?.position ?? selectedEntry?.position ?? null;
+  const displayedRot = liveTransform?.rotation ?? selectedEntry?.rotation ?? null;
+
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#070709]">
       <div ref={containerRef} className="h-full w-full" />
 
+      {/* Top-Left Status Pills */}
       <div className="pointer-events-none absolute left-3 top-3 flex items-center gap-2">
         <span className="rounded bg-zinc-950/75 px-2 py-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-400 border border-zinc-800/70 backdrop-blur-xs">
           3D Previz · DMX Loopback
@@ -794,6 +1099,7 @@ export function StageVisualizer({
         )}
       </div>
 
+      {/* Top-Right Camera Presets */}
       <div className="absolute right-3 top-3 flex items-center gap-1 rounded-md bg-zinc-950/75 p-0.5 border border-zinc-800/80 backdrop-blur-xs">
         {(["foh", "stage", "side", "top"] as CameraPreset[]).map((preset) => (
           <Button
@@ -806,6 +1112,174 @@ export function StageVisualizer({
             {preset}
           </Button>
         ))}
+      </div>
+
+      {/* Stage Dimensions Popover */}
+      {stageEditorOpen && (
+        <div className="absolute bottom-14 left-3 z-20 w-60 space-y-2.5 rounded-lg border border-zinc-800 bg-zinc-950/95 p-3 shadow-xl backdrop-blur-sm">
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-zinc-300">
+              Bühnenmaße
+            </span>
+            <span className="font-mono text-[10px] text-zinc-500">
+              {stage.widthM.toFixed(1)}×{stage.depthM.toFixed(1)}×{stage.heightM.toFixed(1)}m
+            </span>
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex justify-between text-[11px] text-zinc-400">
+              <span>Breite (X)</span>
+              <span className="font-mono text-zinc-300">{stage.widthM.toFixed(1)} m</span>
+            </div>
+            <Slider
+              min={4}
+              max={24}
+              step={0.5}
+              value={[stage.widthM]}
+              onValueChange={([widthM]) => onUpdateStage({ ...stage, widthM })}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex justify-between text-[11px] text-zinc-400">
+              <span>Tiefe (Z)</span>
+              <span className="font-mono text-zinc-300">{stage.depthM.toFixed(1)} m</span>
+            </div>
+            <Slider
+              min={4}
+              max={20}
+              step={0.5}
+              value={[stage.depthM]}
+              onValueChange={([depthM]) => onUpdateStage({ ...stage, depthM })}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex justify-between text-[11px] text-zinc-400">
+              <span>Höhe / Truss (Y)</span>
+              <span className="font-mono text-zinc-300">{stage.heightM.toFixed(1)} m</span>
+            </div>
+            <Slider
+              min={2.5}
+              max={10}
+              step={0.1}
+              value={[stage.heightM]}
+              onValueChange={([heightM]) => onUpdateStage({ ...stage, heightM })}
+            />
+          </div>
+
+          <div className="space-y-1">
+            <div className="flex justify-between text-[11px] text-zinc-400">
+              <span>Haze / Nebel</span>
+              <span className="font-mono text-zinc-300">
+                {Math.round(stage.hazeDensity * 100)}%
+              </span>
+            </div>
+            <Slider
+              accent="amber"
+              min={0}
+              max={1}
+              step={0.02}
+              value={[stage.hazeDensity]}
+              onValueChange={([hazeDensity]) => onUpdateStage({ ...stage, hazeDensity })}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Bottom-Left 3D Stage Editor Toolbar */}
+      <div className="absolute bottom-3 left-3 flex flex-wrap items-center gap-1.5">
+        <div className="flex items-center gap-0.5 rounded-md border border-zinc-800/80 bg-zinc-950/85 p-0.5 backdrop-blur-xs">
+          <Button
+            size="xs"
+            variant={gizmoMode === "select" ? "active" : "ghost"}
+            onClick={() => setGizmoMode("select")}
+            title="Auswahl-Modus (Q / Esc)"
+          >
+            <MousePointer2 className="h-3 w-3" />
+            <span className="hidden sm:inline">Auswahl</span>
+          </Button>
+          <Button
+            size="xs"
+            variant={gizmoMode === "translate" ? "active" : "ghost"}
+            onClick={() => setGizmoMode("translate")}
+            title="Fixture verschieben (W / G)"
+          >
+            <Move className="h-3 w-3" />
+            <span className="hidden sm:inline">Bewegen</span>
+          </Button>
+          <Button
+            size="xs"
+            variant={gizmoMode === "rotate" ? "active" : "ghost"}
+            onClick={() => setGizmoMode("rotate")}
+            title="Fixture drehen (R)"
+          >
+            <RotateCw className="h-3 w-3" />
+            <span className="hidden sm:inline">Drehen</span>
+          </Button>
+
+          <div className="mx-0.5 h-4 w-px bg-zinc-800" />
+
+          <Button
+            size="xs"
+            variant={snapEnabled ? "secondary" : "ghost"}
+            onClick={() => setSnapEnabled((v) => !v)}
+            title={
+              snapEnabled
+                ? "Raster aktiv (0,25 m / 15°) – klicken zum Deaktivieren"
+                : "Raster aus (frei bewegen)"
+            }
+          >
+            <Magnet className={`h-3 w-3 ${snapEnabled ? "text-amber-400" : ""}`} />
+            <span className="hidden md:inline">Snap</span>
+          </Button>
+
+          <Button
+            size="xs"
+            variant={stageEditorOpen ? "active" : "ghost"}
+            onClick={() => setStageEditorOpen((v) => !v)}
+            title="Bühnenmaße & Nebel anpassen"
+          >
+            <Box className="h-3 w-3" />
+            <span className="hidden md:inline">Bühne</span>
+          </Button>
+        </div>
+
+        {/* Selected Fixture Transform Readout & Quick Truss/Floor Snap */}
+        {selectedEntry && gizmoMode !== "select" && displayedPos && displayedRot && (
+          <div className="flex items-center gap-2 rounded-md border border-zinc-800/80 bg-zinc-950/85 px-2 py-0.5 text-[10px] text-zinc-300 backdrop-blur-xs">
+            <span className="max-w-[110px] truncate font-medium text-amber-300">
+              {selectedEntry.name}
+            </span>
+            <span className="font-mono text-zinc-400 tabular-nums">
+              {gizmoMode === "translate"
+                ? `X ${displayedPos[0].toFixed(2)} · Y ${displayedPos[1].toFixed(2)} · Z ${displayedPos[2].toFixed(2)}m`
+                : `Rx ${displayedRot[0].toFixed(0)}° · Ry ${displayedRot[1].toFixed(0)}° · Rz ${displayedRot[2].toFixed(0)}°`}
+            </span>
+            <div className="flex items-center gap-0.5 border-l border-zinc-800 pl-1.5">
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={handleSnapToTruss}
+                title="Fixture hängend an Back-Truss ausrichten"
+                className="h-5 px-1.5 text-[10px]"
+              >
+                <ArrowUpToLine className="h-3 w-3" />
+                Truss
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                onClick={handleSnapToFloor}
+                title="Fixture stehend auf Boden absetzen"
+                className="h-5 px-1.5 text-[10px]"
+              >
+                <ArrowDownToLine className="h-3 w-3" />
+                Boden
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

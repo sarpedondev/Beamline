@@ -257,6 +257,8 @@ export function App() {
               stage={snapshot.project.stage}
               selectedPatchId={selectedPatchId}
               onSelectPatch={setSelectedPatchId}
+              onTransformPatch={(entry) => api.upsertPatchEntry(entry).then(setSnapshot)}
+              onUpdateStage={(stage) => api.setStageConfig(stage).then(setSnapshot)}
               dmxRef={dmxRef}
               blackout={snapshot.blackout}
               fps={snapshot.fps}
