@@ -1,6 +1,6 @@
 [package]
 name = "beamline"
-version = "0.1.0"
+version = "0.2.0"
 description = "Beamline - DMX Lighting Console & 3D Visualizer"
 authors = ["you"]
 edition = "2024"
