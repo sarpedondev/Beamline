@@ -63,6 +63,8 @@ jobs:
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           tagName: v__VERSION__
           releaseName: "Beamline v__VERSION__"
@@ -74,7 +76,8 @@ jobs:
             - **Linux:** `Beamline_*_amd64.AppImage` (universell), `.deb` (Debian/Ubuntu) oder `.rpm` (Fedora)
             - **macOS:** `Beamline_*_aarch64.dmg` (Apple Silicon M1–M4) oder `*_x64.dmg` (Intel)
 
-            > Hinweis: Da die Builds noch nicht kommerziell signiert sind, unter Windows ggf. bei SmartScreen auf *Weitere Informationen → Trotzdem ausführen* klicken und unter macOS per Rechtsklick → *Öffnen* starten.
+            > Hinweis: Da die Builds noch nicht kommerziell signiert sind, unter Windows ggf. bei SmartScreen auf *Weitere Informationen → Trotzdem ausführen* klicken und unter macOS per Rechtsklick → *Öffnen* starten. Nach der Erstinstallation erhält Beamline neue Versionen automatisch direkt in der App.
           releaseDraft: false
           prerelease: false
+          includeUpdaterJson: true
           args: ${{ matrix.args }}

@@ -20,6 +20,7 @@ import { EffectsPanel } from "./components/console/EffectsPanel";
 import { PatchPanel } from "./components/console/PatchPanel";
 import { OutputPanel } from "./components/console/OutputPanel";
 import { DmxMonitor } from "./components/console/DmxMonitor";
+import { UpdateButton } from "./components/console/UpdateButton";
 
 const EMPTY_UNIVERSE = new Uint8Array(512);
 
@@ -150,6 +151,8 @@ export function App() {
             )}
             <span className="hidden md:inline">{savedNotice ? "Gespeichert" : "Speichern"}</span>
           </Button>
+
+          <UpdateButton />
         </div>
 
         {/* Center / Right Console Master Strip */}
