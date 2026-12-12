@@ -5,11 +5,13 @@ import type {
   EngineSnapshot,
   FixtureOverride,
   FixtureProfile,
+  LivePerformanceState,
   MibConfig,
   OutputConfig,
   PatchEntry,
   ProjectSummary,
   ProjectTemplate,
+  ShowPhase,
   StageConfig,
 } from "../types/beamline";
 
@@ -36,8 +38,29 @@ export const api = {
     invoke<EngineSnapshot>("clear_fixture_override", { patchId }),
 
   upsertEffect: (effect: EffectLayer) => invoke<EngineSnapshot>("upsert_effect", { effect }),
+  deleteEffect: (effectId: string) => invoke<EngineSnapshot>("delete_effect", { effectId }),
+  upsertShowPhase: (phase: ShowPhase) => invoke<EngineSnapshot>("upsert_show_phase", { phase }),
+  deleteShowPhase: (phaseId: string) => invoke<EngineSnapshot>("delete_show_phase", { phaseId }),
   setActivePhase: (phaseId: string | null) =>
     invoke<EngineSnapshot>("set_active_phase", { phaseId }),
+  setManualPausesEffects: (paused: boolean) =>
+    invoke<EngineSnapshot>("set_manual_pauses_effects", { paused }),
+  setLivePerformance: (performance: LivePerformanceState) =>
+    invoke<EngineSnapshot>("set_live_performance", { performance }),
+  applyGroupState: (params: {
+    targetGroups: string[];
+    color?: [number, number, number] | null;
+    dimmer?: number | null;
+    shutterOpen?: boolean | null;
+    strobeHz?: number | null;
+  }) =>
+    invoke<EngineSnapshot>("apply_group_state", {
+      targetGroups: params.targetGroups,
+      color: params.color ?? null,
+      dimmer: params.dimmer ?? null,
+      shutterOpen: params.shutterOpen ?? null,
+      strobeHz: params.strobeHz ?? null,
+    }),
 
   upsertPatchEntry: (entry: PatchEntry) => invoke<EngineSnapshot>("upsert_patch_entry", { entry }),
   removePatchEntry: (patchId: string) => invoke<EngineSnapshot>("remove_patch_entry", { patchId }),

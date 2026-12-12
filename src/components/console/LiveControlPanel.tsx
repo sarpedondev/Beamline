@@ -1,9 +1,12 @@
+import { useMemo } from "react";
+import { Layers } from "lucide-react";
 import type {
   AbstractFixtureState,
   FixtureProfile,
   PatchEntry,
   StageConfig,
 } from "../../types/beamline";
+import { COLOR_PALETTES, collectFixtureGroups, formatGroupLabel } from "../../lib/groups";
 import { Button } from "../ui/button";
 import { Slider } from "../ui/slider";
 import { Switch } from "../ui/switch";
@@ -13,23 +16,21 @@ interface LiveControlPanelProps {
   patch: PatchEntry[];
   fixtures: FixtureProfile[];
   selectedPatchId: string | null;
+  selectedGroup: string | null;
   onSelectPatch: (id: string) => void;
+  onSelectGroup: (group: string | null) => void;
   baseStates: Record<string, AbstractFixtureState>;
   stage: StageConfig;
   onUpdateBaseState: (patchId: string, next: AbstractFixtureState) => void;
+  onApplyGroupState: (params: {
+    targetGroups: string[];
+    color?: [number, number, number] | null;
+    dimmer?: number | null;
+    shutterOpen?: boolean | null;
+    strobeHz?: number | null;
+  }) => void;
   onUpdateStage: (next: StageConfig) => void;
 }
-
-const COLOR_SWATCHES: { name: string; rgb: [number, number, number]; hex: string }[] = [
-  { name: "White", rgb: [1, 1, 1], hex: "#ffffff" },
-  { name: "Warm", rgb: [1, 0.72, 0.35], hex: "#ffb859" },
-  { name: "Cyan", rgb: [0.15, 0.85, 1], hex: "#26d9ff" },
-  { name: "Blue", rgb: [0.18, 0.38, 1], hex: "#2e61ff" },
-  { name: "UV", rgb: [0.58, 0.16, 1], hex: "#9429ff" },
-  { name: "Magenta", rgb: [1, 0.15, 0.65], hex: "#ff26a6" },
-  { name: "Red", rgb: [1, 0.15, 0.15], hex: "#ff2626" },
-  { name: "Lime", rgb: [0.35, 1, 0.25], hex: "#59ff40" },
-];
 
 function rgbToHex(rgb: [number, number, number]): string {
   const c = (n: number) =>
@@ -53,15 +54,33 @@ export function LiveControlPanel({
   patch,
   fixtures,
   selectedPatchId,
+  selectedGroup,
   onSelectPatch,
+  onSelectGroup,
   baseStates,
   stage,
   onUpdateBaseState,
+  onApplyGroupState,
   onUpdateStage,
 }: LiveControlPanelProps) {
+  const groups = useMemo(() => collectFixtureGroups(patch), [patch]);
+
   const selected = patch.find((p) => p.id === selectedPatchId) ?? patch[0] ?? null;
   const profile = selected ? fixtures.find((f) => f.id === selected.fixtureId) : undefined;
-  const state: AbstractFixtureState = (selected && baseStates[selected.id]) || {
+
+  const groupMembers = useMemo(() => {
+    if (selectedGroup === null) return [];
+    if (selectedGroup === "__all__") return patch;
+    return patch.filter((p) => p.groups.includes(selectedGroup));
+  }, [patch, selectedGroup]);
+
+  const isGroupMode = selectedGroup !== null && groupMembers.length > 0;
+  const activeTargetGroups =
+    selectedGroup === "__all__" ? [] : selectedGroup ? [selectedGroup] : [];
+
+  const representativeEntry = isGroupMode ? groupMembers[0] : selected;
+  const state: AbstractFixtureState = (representativeEntry &&
+    baseStates[representativeEntry.id]) || {
     dimmer: 0.8,
     shutterOpen: true,
     strobeHz: 0,
@@ -71,7 +90,7 @@ export function LiveControlPanel({
     zoom: 0.35,
   };
 
-  if (!selected || !profile) {
+  if (patch.length === 0 || !selected || !profile) {
     return (
       <div className="py-8 text-center text-xs text-zinc-500">
         Kein Fixture gepatcht. Im Tab &bdquo;Patch&ldquo; ein Gerät anlegen.
@@ -79,7 +98,39 @@ export function LiveControlPanel({
     );
   }
 
-  const update = (partial: Partial<AbstractFixtureState>) => {
+  const updateDimmer = (dimmer: number) => {
+    if (isGroupMode) {
+      onApplyGroupState({ targetGroups: activeTargetGroups, dimmer });
+    } else {
+      onUpdateBaseState(selected.id, { ...state, dimmer });
+    }
+  };
+
+  const updateShutter = (shutterOpen: boolean) => {
+    if (isGroupMode) {
+      onApplyGroupState({ targetGroups: activeTargetGroups, shutterOpen });
+    } else {
+      onUpdateBaseState(selected.id, { ...state, shutterOpen });
+    }
+  };
+
+  const updateStrobe = (strobeHz: number) => {
+    if (isGroupMode) {
+      onApplyGroupState({ targetGroups: activeTargetGroups, strobeHz });
+    } else {
+      onUpdateBaseState(selected.id, { ...state, strobeHz });
+    }
+  };
+
+  const updateColor = (color: [number, number, number]) => {
+    if (isGroupMode) {
+      onApplyGroupState({ targetGroups: activeTargetGroups, color });
+    } else {
+      onUpdateBaseState(selected.id, { ...state, color });
+    }
+  };
+
+  const updateSingle = (partial: Partial<AbstractFixtureState>) => {
     onUpdateBaseState(selected.id, { ...state, ...partial });
   };
 
@@ -89,25 +140,75 @@ export function LiveControlPanel({
 
   return (
     <div className="space-y-4">
-      {/* Fixture selector pills */}
-      <div className="flex flex-wrap gap-1">
-        {patch.map((entry) => (
+      {/* Group Selector */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+          <span className="inline-flex items-center gap-1">
+            <Layers className="h-3 w-3" />
+            Gruppen
+          </span>
+          {isGroupMode && (
+            <span className="font-mono text-amber-400">
+              {selectedGroup === "__all__" ? "Alle" : formatGroupLabel(selectedGroup)} (
+              {groupMembers.length})
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap gap-1">
           <Button
-            key={entry.id}
             size="xs"
-            variant={entry.id === selected.id ? "active" : "secondary"}
-            onClick={() => onSelectPatch(entry.id)}
+            variant={selectedGroup === "__all__" ? "active" : "secondary"}
+            onClick={() => onSelectGroup(selectedGroup === "__all__" ? null : "__all__")}
           >
-            {entry.name}
+            Alle ({patch.length})
           </Button>
-        ))}
+          {groups.slice(0, 6).map((g) => (
+            <Button
+              key={g.id}
+              size="xs"
+              variant={selectedGroup === g.id ? "active" : "secondary"}
+              onClick={() => onSelectGroup(selectedGroup === g.id ? null : g.id)}
+            >
+              {g.label}
+            </Button>
+          ))}
+        </div>
+      </div>
+
+      {/* Individual Fixture Selector Pills */}
+      <div className="space-y-1.5">
+        <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+          Einzel-Fixtures
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {patch.map((entry) => {
+            const highlighted = isGroupMode
+              ? groupMembers.some((m) => m.id === entry.id)
+              : entry.id === selected.id;
+            return (
+              <Button
+                key={entry.id}
+                size="xs"
+                variant={highlighted ? "active" : "secondary"}
+                onClick={() => {
+                  onSelectGroup(null);
+                  onSelectPatch(entry.id);
+                }}
+              >
+                {entry.name}
+              </Button>
+            );
+          })}
+        </div>
       </div>
 
       {/* Intensity & Shutter */}
       <div className="space-y-3 rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3">
         <div className="space-y-1">
           <div className="flex items-center justify-between text-[11px]">
-            <span className="text-zinc-400">Dimmer</span>
+            <span className="text-zinc-400">
+              Dimmer {isGroupMode ? "· Gruppe" : ""}
+            </span>
             <span className="font-mono text-zinc-300 tabular-nums">
               {Math.round(state.dimmer * 100)}%
             </span>
@@ -118,16 +219,13 @@ export function LiveControlPanel({
             max={1}
             step={0.01}
             value={[state.dimmer]}
-            onValueChange={([v]) => update({ dimmer: v })}
+            onValueChange={([v]) => updateDimmer(v)}
           />
         </div>
 
         <div className="flex items-center justify-between pt-0.5">
           <span className="text-[11px] text-zinc-400">Shutter Open</span>
-          <Switch
-            checked={state.shutterOpen}
-            onCheckedChange={(checked) => update({ shutterOpen: checked })}
-          />
+          <Switch checked={state.shutterOpen} onCheckedChange={updateShutter} />
         </div>
 
         <div className="space-y-1">
@@ -143,11 +241,11 @@ export function LiveControlPanel({
             max={18}
             step={0.5}
             value={[state.strobeHz]}
-            onValueChange={([v]) => update({ strobeHz: v })}
+            onValueChange={([v]) => updateStrobe(v)}
           />
         </div>
 
-        {profile.physical.beamAngleMaxDeg > profile.physical.beamAngleMinDeg && (
+        {!isGroupMode && profile.physical.beamAngleMaxDeg > profile.physical.beamAngleMinDeg && (
           <div className="space-y-1">
             <div className="flex items-center justify-between text-[11px]">
               <span className="text-zinc-400">Zoom / Beam</span>
@@ -160,29 +258,32 @@ export function LiveControlPanel({
               max={1}
               step={0.01}
               value={[state.zoom]}
-              onValueChange={([v]) => update({ zoom: v })}
+              onValueChange={([v]) => updateSingle({ zoom: v })}
             />
           </div>
         )}
       </div>
 
-      {/* Pan / Tilt XY Pad (Moving Heads & Laser X/Y) */}
-      {(profile.fixtureType === "movingHead" || profile.fixtureType === "laser") && (
-        <div className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3">
-          <PanTiltPad
-            panDeg={state.panDeg}
-            tiltDeg={state.tiltDeg}
-            panRangeDeg={profile.physical.panRangeDeg}
-            tiltRangeDeg={profile.physical.tiltRangeDeg}
-            onChange={(panDeg, tiltDeg) => update({ panDeg, tiltDeg })}
-          />
-        </div>
-      )}
+      {/* Pan / Tilt XY Pad (Individual Moving Head or Laser) */}
+      {!isGroupMode &&
+        (profile.fixtureType === "movingHead" || profile.fixtureType === "laser") && (
+          <div className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3">
+            <PanTiltPad
+              panDeg={state.panDeg}
+              tiltDeg={state.tiltDeg}
+              panRangeDeg={profile.physical.panRangeDeg}
+              tiltRangeDeg={profile.physical.tiltRangeDeg}
+              onChange={(panDeg, tiltDeg) => updateSingle({ panDeg, tiltDeg })}
+            />
+          </div>
+        )}
 
-      {/* Color Picker */}
+      {/* Color Picker & Palettes */}
       <div className="space-y-2 rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3">
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-medium text-zinc-400">Farbe</span>
+          <span className="text-[11px] font-medium text-zinc-400">
+            Farbe {isGroupMode ? "· Gruppe" : ""}
+          </span>
           <label className="flex items-center gap-1.5 cursor-pointer">
             <span className="font-mono text-[10px] uppercase text-zinc-500">
               {rgbToHex(state.color)}
@@ -190,20 +291,24 @@ export function LiveControlPanel({
             <input
               type="color"
               value={rgbToHex(state.color)}
-              onChange={(e) => update({ color: hexToRgb(e.target.value) })}
+              onChange={(e) => updateColor(hexToRgb(e.target.value))}
               className="h-5 w-5 cursor-pointer rounded border border-zinc-700 bg-transparent p-0"
             />
           </label>
         </div>
         <div className="grid grid-cols-8 gap-1.5">
-          {COLOR_SWATCHES.map((swatch) => (
+          {COLOR_PALETTES.map((swatch) => (
             <button
               key={swatch.name}
-              title={swatch.name}
-              onClick={() => update({ color: swatch.rgb })}
-              className="h-6 w-full rounded border border-zinc-700/70 transition-transform hover:scale-105 cursor-pointer"
+              title={`${swatch.name} (Taste ${swatch.key})`}
+              onClick={() => updateColor(swatch.rgb)}
+              className="group relative h-6 w-full rounded border border-zinc-700/70 transition-transform hover:scale-105 cursor-pointer"
               style={{ backgroundColor: swatch.hex }}
-            />
+            >
+              <span className="absolute bottom-0 right-0.5 text-[8px] font-mono font-bold text-black/60 opacity-0 transition-opacity group-hover:opacity-100">
+                {swatch.key}
+              </span>
+            </button>
           ))}
         </div>
       </div>

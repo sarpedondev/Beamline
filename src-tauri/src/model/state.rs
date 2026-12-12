@@ -149,3 +149,20 @@ impl Default for StageConfig {
         }
     }
 }
+
+/// Live performance overrides (momentary flashes & safety toggles) that sit above effects
+/// without mutating base fixture states.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LivePerformanceState {
+    /// Momentary full-rig white strobe burst
+    pub strobe_flash: bool,
+    /// Momentary warm-white audience blinder (100% intensity, no strobe)
+    pub blinder_flash: bool,
+    /// Momentary cold-white full punch
+    pub white_flash: bool,
+    /// Latching safety kill that forces all laser fixtures completely off (DMX 0)
+    pub laser_kill: bool,
+    /// Latching freeze that pauses beat clock & auto-motion
+    pub freeze: bool,
+}

@@ -8,8 +8,11 @@ use crate::engine::{EngineHandle, EngineSnapshot};
 use crate::model::fixture::FixtureProfile;
 use crate::model::ofl::import_ofl_json;
 use crate::model::patch::PatchEntry;
-use crate::model::project::Project;
-use crate::model::state::{AbstractFixtureState, EffectLayer, FixtureOverride, MibConfig, StageConfig};
+use crate::model::project::{Project, ShowPhase};
+use crate::model::state::{
+    AbstractFixtureState, EffectLayer, FixtureOverride, LivePerformanceState, MibConfig,
+    StageConfig,
+};
 
 #[tauri::command]
 pub fn get_engine_snapshot(engine: State<'_, EngineHandle>) -> EngineSnapshot {
@@ -116,10 +119,116 @@ pub fn upsert_effect(engine: State<'_, EngineHandle>, effect: EffectLayer) -> En
 }
 
 #[tauri::command]
+pub fn delete_effect(engine: State<'_, EngineHandle>, effect_id: String) -> EngineSnapshot {
+    {
+        let mut guard = engine.data.lock().expect("engine mutex poisoned");
+        guard.project.effects.retain(|e| e.id != effect_id);
+        for phase in &mut guard.project.shows {
+            phase.effect_ids.retain(|id| id != &effect_id);
+        }
+    }
+    engine.snapshot()
+}
+
+#[tauri::command]
+pub fn upsert_show_phase(engine: State<'_, EngineHandle>, phase: ShowPhase) -> EngineSnapshot {
+    {
+        let mut guard = engine.data.lock().expect("engine mutex poisoned");
+        if let Some(existing) = guard.project.shows.iter_mut().find(|s| s.id == phase.id) {
+            *existing = phase;
+        } else {
+            guard.project.shows.push(phase);
+        }
+    }
+    engine.snapshot()
+}
+
+#[tauri::command]
+pub fn delete_show_phase(engine: State<'_, EngineHandle>, phase_id: String) -> EngineSnapshot {
+    {
+        let mut guard = engine.data.lock().expect("engine mutex poisoned");
+        guard.project.shows.retain(|s| s.id != phase_id);
+        if guard.active_phase_id.as_deref() == Some(phase_id.as_str()) {
+            guard.active_phase_id = None;
+        }
+    }
+    engine.snapshot()
+}
+
+#[tauri::command]
 pub fn set_active_phase(engine: State<'_, EngineHandle>, phase_id: Option<String>) -> EngineSnapshot {
     {
         let mut guard = engine.data.lock().expect("engine mutex poisoned");
         guard.active_phase_id = phase_id;
+    }
+    engine.snapshot()
+}
+
+#[tauri::command]
+pub fn set_manual_pauses_effects(engine: State<'_, EngineHandle>, paused: bool) -> EngineSnapshot {
+    {
+        let mut guard = engine.data.lock().expect("engine mutex poisoned");
+        guard.manual_pauses_effects = paused;
+    }
+    engine.snapshot()
+}
+
+#[tauri::command]
+pub fn set_live_performance(
+    engine: State<'_, EngineHandle>,
+    performance: LivePerformanceState,
+) -> EngineSnapshot {
+    {
+        let mut guard = engine.data.lock().expect("engine mutex poisoned");
+        guard.live_performance = performance;
+    }
+    engine.snapshot()
+}
+
+#[tauri::command]
+pub fn apply_group_state(
+    engine: State<'_, EngineHandle>,
+    target_groups: Vec<String>,
+    color: Option<[f32; 3]>,
+    dimmer: Option<f32>,
+    shutter_open: Option<bool>,
+    strobe_hz: Option<f32>,
+) -> EngineSnapshot {
+    {
+        let mut guard = engine.data.lock().expect("engine mutex poisoned");
+        let target_ids: Vec<String> = guard
+            .project
+            .patch
+            .iter()
+            .filter(|p| {
+                target_groups.is_empty()
+                    || target_groups.iter().any(|g| p.groups.contains(g))
+            })
+            .map(|p| p.id.clone())
+            .collect();
+
+        for id in target_ids {
+            let state = guard
+                .base_states
+                .entry(id)
+                .or_insert_with(AbstractFixtureState::default);
+            if let Some(c) = color {
+                state.color = [
+                    c[0].clamp(0.0, 1.0),
+                    c[1].clamp(0.0, 1.0),
+                    c[2].clamp(0.0, 1.0),
+                ];
+            }
+            if let Some(d) = dimmer {
+                state.dimmer = d.clamp(0.0, 1.0);
+            }
+            if let Some(open) = shutter_open {
+                state.shutter_open = open;
+            }
+            if let Some(hz) = strobe_hz {
+                state.strobe_hz = hz.max(0.0);
+            }
+        }
     }
     engine.snapshot()
 }

@@ -9,8 +9,9 @@ import {
   Sparkles,
   Wrench,
 } from "lucide-react";
-import type { EngineSnapshot } from "./types/beamline";
+import type { EngineSnapshot, LivePerformanceState } from "./types/beamline";
 import { api } from "./lib/tauri";
+import { COLOR_PALETTES } from "./lib/groups";
 import { Button } from "./components/ui/button";
 import { Slider } from "./components/ui/slider";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
@@ -20,14 +21,25 @@ import { EffectsPanel } from "./components/console/EffectsPanel";
 import { PatchPanel } from "./components/console/PatchPanel";
 import { OutputPanel } from "./components/console/OutputPanel";
 import { DmxMonitor } from "./components/console/DmxMonitor";
+import { PerformanceBar } from "./components/console/PerformanceBar";
 import { UpdateButton } from "./components/console/UpdateButton";
 import { ProjectManagerDialog } from "./components/console/ProjectManagerDialog";
 
 const EMPTY_UNIVERSE = new Uint8Array(512);
 
+const DEFAULT_LIVE_PERF: LivePerformanceState = {
+  strobeFlash: false,
+  blinderFlash: false,
+  whiteFlash: false,
+  laserKill: false,
+  freeze: false,
+};
+
 export function App() {
   const [snapshot, setSnapshot] = useState<EngineSnapshot | null>(null);
   const [selectedPatchId, setSelectedPatchId] = useState<string | null>(null);
+  const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
+  const [paletteGroup, setPaletteGroup] = useState<string>("__all__");
   const [monitorOpen, setMonitorOpen] = useState(true);
   const [monitorDmx, setMonitorDmx] = useState<Uint8Array>(EMPTY_UNIVERSE);
   const [savedNotice, setSavedNotice] = useState(false);
@@ -36,6 +48,18 @@ export function App() {
   const dmxRef = useRef<Map<number, Uint8Array>>(new Map());
   const monitorOpenRef = useRef(monitorOpen);
   monitorOpenRef.current = monitorOpen;
+
+  const snapshotRef = useRef<EngineSnapshot | null>(snapshot);
+  snapshotRef.current = snapshot;
+
+  // Synchronous ref for livePerformance so rapid multi-key flash presses (e.g. F1+F2) never clobber each other
+  const livePerfRef = useRef<LivePerformanceState>(DEFAULT_LIVE_PERF);
+  if (snapshot) {
+    livePerfRef.current = snapshot.livePerformance;
+  }
+
+  const paletteGroupRef = useRef(paletteGroup);
+  paletteGroupRef.current = paletteGroup;
 
   // Initial load from Rust engine
   useEffect(() => {
@@ -86,23 +110,137 @@ export function App() {
     };
   }, []);
 
-  const toggleBlackout = useCallback(() => {
-    if (!snapshot) return;
-    api.setBlackout(!snapshot.blackout).then(setSnapshot).catch(console.error);
-  }, [snapshot]);
+  const handleSelectPatch = useCallback((id: string) => {
+    setSelectedPatchId(id);
+    setSelectedGroup(null);
+  }, []);
 
-  // Spacebar toggles blackout when not typing in an input
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== "Space") return;
-      const tag = (e.target as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      e.preventDefault();
-      toggleBlackout();
+  const toggleBlackout = useCallback(() => {
+    const snap = snapshotRef.current;
+    if (!snap) return;
+    api.setBlackout(!snap.blackout).then(setSnapshot).catch(console.error);
+  }, []);
+
+  const setFlash = useCallback(
+    (key: "strobeFlash" | "blinderFlash" | "whiteFlash", active: boolean) => {
+      const current = livePerfRef.current;
+      if (current[key] === active) return;
+      const next: LivePerformanceState = { ...current, [key]: active };
+      livePerfRef.current = next;
+      api.setLivePerformance(next).then(setSnapshot).catch(console.error);
+    },
+    [],
+  );
+
+  const togglePerformance = useCallback((key: "laserKill" | "freeze") => {
+    const current = livePerfRef.current;
+    const next: LivePerformanceState = { ...current, [key]: !current[key] };
+    livePerfRef.current = next;
+    api.setLivePerformance(next).then(setSnapshot).catch(console.error);
+  }, []);
+
+  const clearMomentaryFlashes = useCallback(() => {
+    const current = livePerfRef.current;
+    if (!current.strobeFlash && !current.blinderFlash && !current.whiteFlash) return;
+    const next: LivePerformanceState = {
+      ...current,
+      strobeFlash: false,
+      blinderFlash: false,
+      whiteFlash: false,
     };
+    livePerfRef.current = next;
+    api.setLivePerformance(next).then(setSnapshot).catch(console.error);
+  }, []);
+
+  const applyPalette = useCallback((rgb: [number, number, number]) => {
+    const group = paletteGroupRef.current;
+    api
+      .applyGroupState({
+        targetGroups: group === "__all__" ? [] : [group],
+        color: rgb,
+      })
+      .then(setSnapshot)
+      .catch(console.error);
+  }, []);
+
+  // Global console hotkeys: 1-8 Color Palettes, F1-F3 Momentary Flashes, F4 Laser Kill, F5 Freeze, Space/F8 Blackout
+  useEffect(() => {
+    const isTypingTarget = (target: EventTarget | null) => {
+      const el = target as HTMLElement | null;
+      if (!el) return false;
+      const tag = el.tagName;
+      return (
+        tag === "INPUT" ||
+        tag === "TEXTAREA" ||
+        tag === "SELECT" ||
+        el.isContentEditable
+      );
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (isTypingTarget(e.target)) return;
+
+      if (e.code === "Space" || e.code === "F8") {
+        e.preventDefault();
+        if (!e.repeat) toggleBlackout();
+        return;
+      }
+
+      if (e.code === "F1") {
+        e.preventDefault();
+        if (!e.repeat) setFlash("strobeFlash", true);
+        return;
+      }
+      if (e.code === "F2") {
+        e.preventDefault();
+        if (!e.repeat) setFlash("blinderFlash", true);
+        return;
+      }
+      if (e.code === "F3") {
+        e.preventDefault();
+        if (!e.repeat) setFlash("whiteFlash", true);
+        return;
+      }
+      if (e.code === "F4") {
+        e.preventDefault();
+        if (!e.repeat) togglePerformance("laserKill");
+        return;
+      }
+      if (e.code === "F5") {
+        e.preventDefault();
+        if (!e.repeat) togglePerformance("freeze");
+        return;
+      }
+
+      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key >= "1" && e.key <= "8") {
+        const idx = Number(e.key) - 1;
+        const palette = COLOR_PALETTES[idx];
+        if (palette) {
+          e.preventDefault();
+          if (!e.repeat) applyPalette(palette.rgb);
+        }
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === "F1") {
+        setFlash("strobeFlash", false);
+      } else if (e.code === "F2") {
+        setFlash("blinderFlash", false);
+      } else if (e.code === "F3") {
+        setFlash("whiteFlash", false);
+      }
+    };
+
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [toggleBlackout]);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", clearMomentaryFlashes);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", clearMomentaryFlashes);
+    };
+  }, [toggleBlackout, setFlash, togglePerformance, clearMomentaryFlashes, applyPalette]);
 
   const handleSaveProject = async () => {
     try {
@@ -148,6 +286,8 @@ export function App() {
             snapshot={snapshot}
             onProjectChange={(next) => {
               setSnapshot(next);
+              setSelectedGroup(null);
+              setPaletteGroup("__all__");
               setSelectedPatchId((prev) =>
                 prev && next.project.patch.some((p) => p.id === prev)
                   ? prev
@@ -237,7 +377,7 @@ export function App() {
             size="sm"
             variant={snapshot.blackout ? "danger" : "secondary"}
             onClick={toggleBlackout}
-            title="Blackout (Leertaste)"
+            title="Blackout (Leertaste / F8)"
             className="min-w-[92px] font-semibold tracking-wide"
           >
             <Power className="h-3.5 w-3.5" />
@@ -248,7 +388,7 @@ export function App() {
 
       {/* Main Workspace */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Left / Center: 3D Stage Visualizer + Live DMX Monitor */}
+        {/* Left / Center: 3D Stage Visualizer + Performance Bar + Live DMX Monitor */}
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <div className="min-h-0 flex-1">
             <StageVisualizer
@@ -256,7 +396,7 @@ export function App() {
               patch={snapshot.project.patch}
               stage={snapshot.project.stage}
               selectedPatchId={selectedPatchId}
-              onSelectPatch={setSelectedPatchId}
+              onSelectPatch={handleSelectPatch}
               onTransformPatch={(entry) => api.upsertPatchEntry(entry).then(setSnapshot)}
               onUpdateStage={(stage) => api.setStageConfig(stage).then(setSnapshot)}
               dmxRef={dmxRef}
@@ -264,6 +404,16 @@ export function App() {
               fps={snapshot.fps}
             />
           </div>
+
+          <PerformanceBar
+            patch={snapshot.project.patch}
+            paletteGroup={paletteGroup}
+            onSelectPaletteGroup={setPaletteGroup}
+            performance={snapshot.livePerformance}
+            onApplyPalette={applyPalette}
+            onFlashChange={setFlash}
+            onTogglePerformance={togglePerformance}
+          />
 
           <DmxMonitor
             open={monitorOpen}
@@ -305,11 +455,16 @@ export function App() {
                   patch={snapshot.project.patch}
                   fixtures={snapshot.project.fixtures}
                   selectedPatchId={selectedPatchId}
-                  onSelectPatch={setSelectedPatchId}
+                  selectedGroup={selectedGroup}
+                  onSelectPatch={handleSelectPatch}
+                  onSelectGroup={setSelectedGroup}
                   baseStates={snapshot.baseStates}
                   stage={snapshot.project.stage}
                   onUpdateBaseState={(patchId, state) =>
                     api.setFixtureBaseState(patchId, state).then(setSnapshot)
+                  }
+                  onApplyGroupState={(params) =>
+                    api.applyGroupState(params).then(setSnapshot)
                   }
                   onUpdateStage={(stage) => api.setStageConfig(stage).then(setSnapshot)}
                 />
@@ -319,10 +474,17 @@ export function App() {
                 <EffectsPanel
                   effects={snapshot.project.effects}
                   shows={snapshot.project.shows}
+                  patch={snapshot.project.patch}
                   activePhaseId={snapshot.activePhaseId}
+                  manualPausesEffects={snapshot.manualPausesEffects}
                   mib={snapshot.project.meta.mib}
                   onUpdateEffect={(fx) => api.upsertEffect(fx).then(setSnapshot)}
+                  onDeleteEffect={(effectId) => api.deleteEffect(effectId).then(setSnapshot)}
+                  onUpdateShowPhase={(phase) => api.upsertShowPhase(phase).then(setSnapshot)}
                   onSelectPhase={(pid) => api.setActivePhase(pid).then(setSnapshot)}
+                  onSetManualPausesEffects={(paused) =>
+                    api.setManualPausesEffects(paused).then(setSnapshot)
+                  }
                   onUpdateMib={(mib) => api.setMibConfig(mib).then(setSnapshot)}
                 />
               </TabsContent>
@@ -333,7 +495,7 @@ export function App() {
                   patch={snapshot.project.patch}
                   conflicts={snapshot.conflicts}
                   selectedPatchId={selectedPatchId}
-                  onSelectPatch={setSelectedPatchId}
+                  onSelectPatch={handleSelectPatch}
                   onUpsertPatch={(entry) => api.upsertPatchEntry(entry).then(setSnapshot)}
                   onRemovePatch={(patchId) => {
                     api.removePatchEntry(patchId).then((next) => {
@@ -369,7 +531,7 @@ export function App() {
                 <Activity className="h-3 w-3 text-zinc-600" />
                 <span>{snapshot.project.patch.length} Fixtures</span>
               </div>
-              <span className="font-mono">Space = Blackout</span>
+              <span className="font-mono">1–8 · F1–F5 · Space</span>
             </div>
           </Tabs>
         </aside>

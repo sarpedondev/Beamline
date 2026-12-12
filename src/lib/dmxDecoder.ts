@@ -9,6 +9,7 @@ export interface DecodedDmxFixture {
   color: [number, number, number];
   beamAngleDeg: number;
   motorSpeedNorm: number;
+  laserDynamic: boolean;
 }
 
 export function findMode(profile: FixtureProfile, modeName: string): FixtureMode | undefined {
@@ -43,6 +44,7 @@ export function decodeFixtureFromDmx(
     beamAngleDeg:
       (profile.physical.beamAngleMinDeg + profile.physical.beamAngleMaxDeg) * 0.5,
     motorSpeedNorm: 0,
+    laserDynamic: false,
   };
 
   if (!dmx || dmx.length < 512) return result;
@@ -157,9 +159,11 @@ export function decodeFixtureFromDmx(
         if (val < 50) {
           result.dimmer = 0;
           result.shutterOpen = false;
+          result.laserDynamic = false;
         } else {
           result.dimmer = 1;
           result.shutterOpen = true;
+          result.laserDynamic = val >= 200;
         }
         break;
       }

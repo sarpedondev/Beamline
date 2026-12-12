@@ -11,6 +11,18 @@ pub fn encode_fixture_to_dmx(
     profile: &FixtureProfile,
     universe_buf: &mut [u8; 512],
 ) {
+    encode_fixture_to_dmx_with_options(state, patch, profile, universe_buf, true);
+}
+
+/// Encode an abstract fixture state into DMX, optionally suppressing built-in hardware auto-motion
+/// (e.g. BC-6 prism motor & Laserworld dynamic mode) when manual-pause or freeze is active.
+pub fn encode_fixture_to_dmx_with_options(
+    state: &AbstractFixtureState,
+    patch: &PatchEntry,
+    profile: &FixtureProfile,
+    universe_buf: &mut [u8; 512],
+    allow_auto_motion: bool,
+) {
     let Some(mode) = profile.find_mode(&patch.mode_name) else {
         return;
     };
@@ -111,8 +123,10 @@ pub fn encode_fixture_to_dmx(
                 // Laserworld EL-230RGB MK2: 0..49 Laser Off, 150..199 Static DMX, 200..255 Dynamic DMX
                 universe_buf[coarse_idx] = if !state.shutter_open || state.dimmer <= 0.02 {
                     0
-                } else {
+                } else if allow_auto_motion {
                     220
+                } else {
+                    175
                 };
             }
             ChannelRole::Red => {
@@ -134,11 +148,12 @@ pub fn encode_fixture_to_dmx(
                 write_value(universe_buf, coarse_idx, fine_idx, state.zoom.clamp(0.0, 1.0));
             }
             ChannelRole::Motor => {
-                universe_buf[coarse_idx] = if state.shutter_open && state.dimmer > 0.02 {
-                    ch.default_value
-                } else {
-                    0
-                };
+                universe_buf[coarse_idx] =
+                    if allow_auto_motion && state.shutter_open && state.dimmer > 0.02 {
+                        ch.default_value
+                    } else {
+                        0
+                    };
             }
             _ => {
                 universe_buf[coarse_idx] = ch.default_value;

@@ -6,12 +6,14 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::dmx::codec::encode_fixture_to_dmx;
+use crate::dmx::codec::encode_fixture_to_dmx_with_options;
 use crate::dmx::output::{DmxOutput, NullOutput, OutputConfig, create_output};
-use crate::model::fixture::FixtureProfile;
+use crate::model::fixture::{FixtureProfile, FixtureType};
 use crate::model::patch::{PatchConflict, PatchEntry, validate_patch};
 use crate::model::project::Project;
-use crate::model::state::{AbstractFixtureState, EffectKind, EffectLayer, FixtureOverride};
+use crate::model::state::{
+    AbstractFixtureState, EffectKind, EffectLayer, FixtureOverride, LivePerformanceState,
+};
 
 const DMX_HZ: f64 = 44.0;
 const TICK_DURATION: Duration = Duration::from_micros(22_727); // ~44 Hz
@@ -47,6 +49,8 @@ pub struct EngineData {
     pub blackout: bool,
     pub grand_master: f32,
     pub active_phase_id: Option<String>,
+    pub manual_pauses_effects: bool,
+    pub live_performance: LivePerformanceState,
     pub output_config: OutputConfig,
     pub output_dirty: bool,
     pub last_output_error: Option<String>,
@@ -65,6 +69,8 @@ pub struct EngineSnapshot {
     pub blackout: bool,
     pub grand_master: f32,
     pub active_phase_id: Option<String>,
+    pub manual_pauses_effects: bool,
+    pub live_performance: LivePerformanceState,
     pub output_config: OutputConfig,
     pub last_output_error: Option<String>,
     pub conflicts: Vec<PatchConflict>,
@@ -100,6 +106,8 @@ impl EngineHandle {
             blackout: false,
             grand_master: 1.0,
             active_phase_id: None,
+            manual_pauses_effects: true,
+            live_performance: LivePerformanceState::default(),
             output_config: OutputConfig::default(),
             output_dirty: true,
             last_output_error: None,
@@ -134,6 +142,8 @@ impl EngineHandle {
             blackout: guard.blackout,
             grand_master: guard.grand_master,
             active_phase_id: guard.active_phase_id.clone(),
+            manual_pauses_effects: guard.manual_pauses_effects,
+            live_performance: guard.live_performance,
             output_config: guard.output_config.clone(),
             last_output_error: guard.last_output_error.clone(),
             conflicts,
@@ -187,9 +197,11 @@ fn run_engine_loop(
                 }
             }
 
-            // Advance continuous beat clock
-            let bpm = guard.project.meta.bpm.clamp(20.0, 300.0) as f64;
-            guard.beat += (bpm / 60.0) * dt;
+            // Advance continuous beat clock unless Frozen
+            if !guard.live_performance.freeze {
+                let bpm = guard.project.meta.bpm.clamp(20.0, 300.0) as f64;
+                guard.beat += (bpm / 60.0) * dt;
+            }
             guard.fps = guard.fps * 0.9 + (1.0 / dt as f32) * 0.1;
 
             evaluate_frame(&mut guard, dt as f32)
@@ -225,6 +237,10 @@ pub fn evaluate_frame(engine: &mut EngineData, dt: f32) -> BTreeMap<u16, [u8; 51
     // Always publish at least universe 1 so the monitor & visualizer have a live buffer
     frames.insert(1, [0u8; 512]);
 
+    let perf = engine.live_performance;
+    let manual_paused = engine.active_phase_id.is_none() && engine.manual_pauses_effects;
+    let allow_auto_motion = !manual_paused && !perf.freeze;
+
     // Determine active effects sorted by priority
     let phase_effect_ids: Option<Vec<String>> = engine.active_phase_id.as_ref().and_then(|pid| {
         engine
@@ -235,19 +251,23 @@ pub fn evaluate_frame(engine: &mut EngineData, dt: f32) -> BTreeMap<u16, [u8; 51
             .map(|s| s.effect_ids.clone())
     });
 
-    let mut active_effects: Vec<EffectLayer> = engine
-        .project
-        .effects
-        .iter()
-        .filter(|fx| {
-            fx.enabled
-                || phase_effect_ids
-                    .as_ref()
-                    .map(|ids| ids.contains(&fx.id))
-                    .unwrap_or(false)
-        })
-        .cloned()
-        .collect();
+    let mut active_effects: Vec<EffectLayer> = if manual_paused {
+        Vec::new()
+    } else {
+        engine
+            .project
+            .effects
+            .iter()
+            .filter(|fx| {
+                fx.enabled
+                    || phase_effect_ids
+                        .as_ref()
+                        .map(|ids| ids.contains(&fx.id))
+                        .unwrap_or(false)
+            })
+            .cloned()
+            .collect()
+    };
     active_effects.sort_by_key(|fx| fx.priority);
 
     let fixture_count = engine.project.patch.len().max(1);
@@ -336,7 +356,35 @@ pub fn evaluate_frame(engine: &mut EngineData, dt: f32) -> BTreeMap<u16, [u8; 51
             }
         }
 
-        // 4. Grand Master & Blackout (always highest priority on intensity/shutter)
+        // 4. Live performance momentary flashes & Laser safety kill
+        if perf.blinder_flash {
+            state.dimmer = 1.0;
+            state.shutter_open = true;
+            state.strobe_hz = 0.0;
+            state.color = [1.0, 0.84, 0.56];
+        }
+        if perf.white_flash {
+            state.dimmer = 1.0;
+            state.shutter_open = true;
+            state.strobe_hz = 0.0;
+            state.color = [0.95, 0.98, 1.0];
+        }
+        if perf.strobe_flash {
+            state.dimmer = 1.0;
+            state.shutter_open = true;
+            state.strobe_hz = 14.0;
+            state.color = [1.0, 1.0, 1.0];
+        }
+        if perf.laser_kill
+            && (profile.fixture_type == FixtureType::Laser
+                || patch.groups.iter().any(|g| g == "laser"))
+        {
+            state.dimmer = 0.0;
+            state.shutter_open = false;
+            state.strobe_hz = 0.0;
+        }
+
+        // 5. Grand Master & Blackout (always highest priority on intensity/shutter)
         if blackout {
             state.dimmer = 0.0;
             state.shutter_open = false;
@@ -345,9 +393,9 @@ pub fn evaluate_frame(engine: &mut EngineData, dt: f32) -> BTreeMap<u16, [u8; 51
             state.dimmer = (state.dimmer * grand_master).clamp(0.0, 1.0);
         }
 
-        // 5. Encode final abstract state into DMX universe buffer
+        // 6. Encode final abstract state into DMX universe buffer
         let buf = frames.entry(patch.universe.max(1)).or_insert([0u8; 512]);
-        encode_fixture_to_dmx(&state, patch, profile, buf);
+        encode_fixture_to_dmx_with_options(&state, patch, profile, buf, allow_auto_motion);
     }
 
     frames
@@ -511,6 +559,8 @@ mod tests {
             blackout: false,
             grand_master: 1.0,
             active_phase_id: None,
+            manual_pauses_effects: false,
+            live_performance: LivePerformanceState::default(),
             output_config: OutputConfig::default(),
             output_dirty: false,
             last_output_error: None,
@@ -536,5 +586,49 @@ mod tests {
         let decoded_bo = decode_fixture_from_dmx(&frames_bo[&1], &data.project.patch[0], &data.project.fixtures[0]);
         assert_eq!(decoded_bo.dimmer, 0.0);
         assert!(!decoded_bo.shutter_open);
+    }
+
+    #[test]
+    fn manual_pause_stops_effects_and_hardware_auto_motion_and_laser_kill_wins() {
+        let mut project = Project::default_mvp();
+        // Enable an effect manually
+        project.effects[0].enabled = true;
+        let base_states = default_base_states(&project);
+
+        let mut data = EngineData {
+            project,
+            project_dir: PathBuf::from("."),
+            base_states,
+            overrides: HashMap::new(),
+            blackout: false,
+            grand_master: 1.0,
+            active_phase_id: None,
+            manual_pauses_effects: true,
+            live_performance: LivePerformanceState::default(),
+            output_config: OutputConfig::default(),
+            output_dirty: false,
+            last_output_error: None,
+            beat: 1.5,
+            fps: 44.0,
+            mib_trackers: HashMap::new(),
+        };
+
+        // In manual pause mode: Laser Mode Ch 51 (index 50) must be Static DMX (175),
+        // and BC-6 Motor On/Off Ch 67 (address 60 + offset 7 -> index 66) must be 0 (stopped)
+        let frames_paused = evaluate_frame(&mut data, 0.023);
+        assert_eq!(frames_paused[&1][50], 175); // EL-230RGB Ch 1 = Static DMX
+        assert_eq!(frames_paused[&1][66], 0); // BC-6 Ch 8 Motor = 0
+
+        // When a show phase is active, Laser goes Dynamic (220) and BC-6 Motor runs
+        data.active_phase_id = Some("phase-drop".to_string());
+        let frames_active = evaluate_frame(&mut data, 0.023);
+        assert_eq!(frames_active[&1][50], 220);
+        assert!(frames_active[&1][66] > 0);
+
+        // Laser Kill safety overrides even active drop + blinder flash
+        data.live_performance.blinder_flash = true;
+        data.live_performance.laser_kill = true;
+        let frames_killed = evaluate_frame(&mut data, 0.023);
+        assert_eq!(frames_killed[&1][50], 0);
     }
 }

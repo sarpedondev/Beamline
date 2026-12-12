@@ -1006,7 +1006,7 @@ export function StageVisualizer({
 
           for (let i = 0; i < count; i++) {
             const frac = count > 1 ? (i / (count - 1)) * 2 - 1 : 0;
-            const wave = Math.sin(timeSec * 2.6 + i * 0.7) * 0.055;
+            const wave = decoded.laserDynamic ? Math.sin(timeSec * 2.6 + i * 0.7) * 0.055 : 0;
             rig.beamMeshes[i].rotation.z = frac * halfSpreadRad + xOffsetRad;
             rig.beamMeshes[i].rotation.x = yOffsetRad + wave;
 

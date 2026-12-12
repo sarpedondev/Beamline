@@ -213,6 +213,14 @@ export interface ProjectSummary {
 
 export type ProjectTemplate = "default_rig" | "empty" | "duplicate";
 
+export interface LivePerformanceState {
+  strobeFlash: boolean;
+  blinderFlash: boolean;
+  whiteFlash: boolean;
+  laserKill: boolean;
+  freeze: boolean;
+}
+
 export interface EngineSnapshot {
   project: Project;
   projectDir: string;
@@ -221,6 +229,8 @@ export interface EngineSnapshot {
   blackout: boolean;
   grandMaster: number;
   activePhaseId: string | null;
+  manualPausesEffects: boolean;
+  livePerformance: LivePerformanceState;
   outputConfig: OutputConfig;
   lastOutputError: string | null;
   conflicts: PatchConflict[];
