@@ -8,6 +8,7 @@ export interface DecodedDmxFixture {
   tiltDeg: number;
   color: [number, number, number];
   beamAngleDeg: number;
+  gobo: number;
   motorSpeedNorm: number;
   laserDynamic: boolean;
 }
@@ -43,6 +44,7 @@ export function decodeFixtureFromDmx(
     color: [1, 1, 1],
     beamAngleDeg:
       (profile.physical.beamAngleMinDeg + profile.physical.beamAngleMaxDeg) * 0.5,
+    gobo: 0,
     motorSpeedNorm: 0,
     laserDynamic: false,
   };
@@ -197,6 +199,9 @@ export function decodeFixtureFromDmx(
           z * (profile.physical.beamAngleMaxDeg - profile.physical.beamAngleMinDeg);
         break;
       }
+      case "gobo":
+        result.gobo = dmx[coarseIdx];
+        break;
       case "motor":
         motorEnabled = dmx[coarseIdx] >= 96;
         break;

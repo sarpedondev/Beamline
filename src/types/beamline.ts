@@ -126,6 +126,7 @@ export interface AbstractFixtureState {
   tiltDeg: number;
   color: [number, number, number];
   zoom: number;
+  gobo: number;
 }
 
 export interface FixtureOverride {
@@ -136,6 +137,7 @@ export interface FixtureOverride {
   tiltDeg?: number | null;
   color?: [number, number, number] | null;
   zoom?: number | null;
+  gobo?: number | null;
 }
 
 export type EffectKind =

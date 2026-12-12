@@ -53,6 +53,7 @@ export const api = {
     dimmer?: number | null;
     shutterOpen?: boolean | null;
     strobeHz?: number | null;
+    gobo?: number | null;
   }) =>
     invoke<EngineSnapshot>("apply_group_state", {
       targetGroups: params.targetGroups,
@@ -60,6 +61,7 @@ export const api = {
       dimmer: params.dimmer ?? null,
       shutterOpen: params.shutterOpen ?? null,
       strobeHz: params.strobeHz ?? null,
+      gobo: params.gobo ?? null,
     }),
 
   upsertPatchEntry: (entry: PatchEntry) => invoke<EngineSnapshot>("upsert_patch_entry", { entry }),

@@ -18,6 +18,9 @@ pub struct AbstractFixtureState {
     pub color: [f32; 3],
     /// Normalized zoom (0.0 = narrowest beam_angle_min, 1.0 = widest beam_angle_max)
     pub zoom: f32,
+    /// Raw Gobo / Laser Pattern DMX value (0..=255)
+    #[serde(default)]
+    pub gobo: u8,
 }
 
 impl Default for AbstractFixtureState {
@@ -30,6 +33,7 @@ impl Default for AbstractFixtureState {
             tilt_deg: -35.0,
             color: [0.35, 0.75, 1.0],
             zoom: 0.35,
+            gobo: 0,
         }
     }
 }
@@ -45,6 +49,8 @@ pub struct FixtureOverride {
     pub tilt_deg: Option<f32>,
     pub color: Option<[f32; 3]>,
     pub zoom: Option<f32>,
+    #[serde(default)]
+    pub gobo: Option<u8>,
 }
 
 impl FixtureOverride {
@@ -69,6 +75,9 @@ impl FixtureOverride {
         }
         if let Some(v) = self.zoom {
             state.zoom = v.clamp(0.0, 1.0);
+        }
+        if let Some(v) = self.gobo {
+            state.gobo = v;
         }
     }
 }

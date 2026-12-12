@@ -193,6 +193,7 @@ pub fn apply_group_state(
     dimmer: Option<f32>,
     shutter_open: Option<bool>,
     strobe_hz: Option<f32>,
+    gobo: Option<u8>,
 ) -> EngineSnapshot {
     {
         let mut guard = engine.data.lock().expect("engine mutex poisoned");
@@ -227,6 +228,9 @@ pub fn apply_group_state(
             }
             if let Some(hz) = strobe_hz {
                 state.strobe_hz = hz.max(0.0);
+            }
+            if let Some(g) = gobo {
+                state.gobo = g;
             }
         }
     }

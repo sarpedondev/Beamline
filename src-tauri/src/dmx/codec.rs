@@ -149,6 +149,9 @@ pub fn encode_fixture_to_dmx_with_options(
             ChannelRole::Zoom => {
                 write_value(universe_buf, coarse_idx, fine_idx, state.zoom.clamp(0.0, 1.0));
             }
+            ChannelRole::Gobo => {
+                universe_buf[coarse_idx] = state.gobo;
+            }
             ChannelRole::Motor => {
                 universe_buf[coarse_idx] =
                     if allow_auto_motion && state.shutter_open && state.dimmer > 0.02 {
@@ -178,6 +181,7 @@ pub fn decode_fixture_from_dmx(
         tilt_deg: 0.0,
         color: [1.0, 1.0, 1.0],
         zoom: 0.5,
+        gobo: 0,
     };
 
     let Some(mode) = profile.find_mode(&patch.mode_name) else {
@@ -321,6 +325,9 @@ pub fn decode_fixture_from_dmx(
             ChannelRole::Zoom => {
                 state.zoom = read_value(universe_buf, coarse_idx, fine_idx);
             }
+            ChannelRole::Gobo => {
+                state.gobo = universe_buf[coarse_idx];
+            }
             _ => {}
         }
     }
@@ -441,6 +448,7 @@ mod tests {
             tilt_deg: -48.25,
             color: [0.9, 0.4, 0.2],
             zoom: 0.5,
+            gobo: 0,
         };
 
         let mut buf = [0u8; 512];
@@ -470,18 +478,21 @@ mod tests {
             tilt_deg: 0.0,
             color: [1.0, 0.0, 0.0],
             zoom: 0.5,
+            gobo: 64,
         };
         encode_fixture_to_dmx(&st, bc6_patch, bc6_prof, &mut buf);
         let bc6_base = (bc6_patch.address - 1) as usize;
         assert_eq!(buf[bc6_base], 224); // DMX mode active
         assert!((buf[bc6_base + 1] as i16 - 128).abs() <= 1); // Red scaled by 0.5 dimmer
 
-        // Laserworld EL-230RGB MK2: Ch 1 = 0 on blackout, 220 when active
+        // Laserworld EL-230RGB MK2: Ch 1 = 0 on blackout, 220 when active; Ch 2 = pattern (gobo)
         let laser_patch = project.patch.iter().find(|p| p.id == "laser-1").unwrap();
         let laser_prof = project.fixtures.iter().find(|f| f.id == laser_patch.fixture_id).unwrap();
         let laser_base = (laser_patch.address - 1) as usize;
         encode_fixture_to_dmx(&st, laser_patch, laser_prof, &mut buf);
         assert_eq!(buf[laser_base], 220);
+        assert_eq!(buf[laser_base + 1], 64);
+        assert_eq!(decode_fixture_from_dmx(&buf, laser_patch, laser_prof).gobo, 64);
 
         let dark = AbstractFixtureState { dimmer: 0.0, shutter_open: false, ..st };
         encode_fixture_to_dmx(&dark, laser_patch, laser_prof, &mut buf);
@@ -512,6 +523,7 @@ mod tests {
             tilt_deg: 0.0,
             color: [1.0, 1.0, 1.0],
             zoom: 0.5,
+            gobo: 0,
         };
         let mut buf = [0u8; 512];
         encode_fixture_to_dmx(&home, &left, profile, &mut buf);

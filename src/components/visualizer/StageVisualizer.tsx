@@ -949,7 +949,7 @@ export function StageVisualizer({
               Math.max(profile.physical.tiltSpeedDegPerSec, 1) * dt,
             );
           }
-          rig.yoke.rotation.y = THREE.MathUtils.degToRad(rig.currentPanDeg);
+          rig.yoke.rotation.y = -THREE.MathUtils.degToRad(rig.currentPanDeg);
           rig.head.rotation.x = THREE.MathUtils.degToRad(rig.currentTiltDeg);
 
           const halfRad = THREE.MathUtils.degToRad(Math.max(decoded.beamAngleDeg, 2) * 0.5);
@@ -1007,7 +1007,7 @@ export function StageVisualizer({
           for (let i = 0; i < count; i++) {
             const frac = count > 1 ? (i / (count - 1)) * 2 - 1 : 0;
             const wave = decoded.laserDynamic ? Math.sin(timeSec * 2.6 + i * 0.7) * 0.055 : 0;
-            rig.beamMeshes[i].rotation.z = frac * halfSpreadRad + xOffsetRad;
+            rig.beamMeshes[i].rotation.z = frac * halfSpreadRad - xOffsetRad;
             rig.beamMeshes[i].rotation.x = yOffsetRad + wave;
 
             const mat = rig.beamMats[i];

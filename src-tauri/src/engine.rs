@@ -487,6 +487,7 @@ pub fn default_base_states(project: &Project) -> HashMap<String, AbstractFixture
                 tilt_deg: -32.0,
                 color: [0.15, 0.78, 1.0],
                 zoom: 0.5,
+                gobo: 0,
             },
             "purelight-muvy-spot-one" => AbstractFixtureState {
                 dimmer: 0.85,
@@ -496,6 +497,7 @@ pub fn default_base_states(project: &Project) -> HashMap<String, AbstractFixture
                 tilt_deg: -36.0,
                 color: [1.0, 0.72, 0.2],
                 zoom: 0.5,
+                gobo: 0,
             },
             "laserworld-el-230rgb-mk2" => AbstractFixtureState {
                 dimmer: 0.8,
@@ -505,6 +507,7 @@ pub fn default_base_states(project: &Project) -> HashMap<String, AbstractFixture
                 tilt_deg: 0.0,
                 color: [0.0, 1.0, 0.3],
                 zoom: 0.75,
+                gobo: 24,
             },
             "eurolite-led-bc-6" => AbstractFixtureState {
                 dimmer: 0.7,
@@ -514,6 +517,7 @@ pub fn default_base_states(project: &Project) -> HashMap<String, AbstractFixture
                 tilt_deg: 0.0,
                 color: [0.95, 0.25, 0.75],
                 zoom: 0.5,
+                gobo: 0,
             },
             "lightmaxx-led-nano-par-12x1w" => AbstractFixtureState {
                 dimmer: 0.75,
@@ -523,6 +527,7 @@ pub fn default_base_states(project: &Project) -> HashMap<String, AbstractFixture
                 tilt_deg: 0.0,
                 color: [0.2, 0.45, 1.0],
                 zoom: 0.5,
+                gobo: 0,
             },
             _ => AbstractFixtureState {
                 dimmer: 0.65,
@@ -532,6 +537,7 @@ pub fn default_base_states(project: &Project) -> HashMap<String, AbstractFixture
                 tilt_deg: 0.0,
                 color: [0.65, 0.2, 1.0],
                 zoom: 0.5,
+                gobo: 0,
             },
         };
         base_states.insert(p.id.clone(), state);

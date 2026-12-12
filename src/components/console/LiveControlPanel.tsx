@@ -1,11 +1,12 @@
 import { useMemo } from "react";
-import { Layers } from "lucide-react";
+import { Layers, Minus, Plus, RotateCcw } from "lucide-react";
 import type {
   AbstractFixtureState,
   FixtureProfile,
   PatchEntry,
   StageConfig,
 } from "../../types/beamline";
+import { findMode } from "../../lib/dmxDecoder";
 import { COLOR_PALETTES, collectFixtureGroups, formatGroupLabel } from "../../lib/groups";
 import { Button } from "../ui/button";
 import { Slider } from "../ui/slider";
@@ -28,6 +29,7 @@ interface LiveControlPanelProps {
     dimmer?: number | null;
     shutterOpen?: boolean | null;
     strobeHz?: number | null;
+    gobo?: number | null;
   }) => void;
   onUpdateStage: (next: StageConfig) => void;
 }
@@ -79,16 +81,44 @@ export function LiveControlPanel({
     selectedGroup === "__all__" ? [] : selectedGroup ? [selectedGroup] : [];
 
   const representativeEntry = isGroupMode ? groupMembers[0] : selected;
-  const state: AbstractFixtureState = (representativeEntry &&
-    baseStates[representativeEntry.id]) || {
-    dimmer: 0.8,
-    shutterOpen: true,
-    strobeHz: 0,
-    panDeg: 0,
-    tiltDeg: -35,
-    color: [0.35, 0.75, 1],
-    zoom: 0.35,
-  };
+  const rawState = representativeEntry ? baseStates[representativeEntry.id] : undefined;
+  const state: AbstractFixtureState = rawState
+    ? { ...rawState, gobo: rawState.gobo ?? 0 }
+    : {
+        dimmer: 0.8,
+        shutterOpen: true,
+        strobeHz: 0,
+        panDeg: 0,
+        tiltDeg: -35,
+        color: [0.35, 0.75, 1],
+        zoom: 0.35,
+        gobo: 0,
+      };
+
+  const goboMeta = useMemo(() => {
+    const entries = isGroupMode ? groupMembers : selected ? [selected] : [];
+    let found = false;
+    let allLasers = entries.length > 0;
+    let channelNum: number | null = null;
+    for (const entry of entries) {
+      const prof = fixtures.find((f) => f.id === entry.fixtureId);
+      if (!prof) continue;
+      if (prof.fixtureType !== "laser") allLasers = false;
+      const mode = findMode(prof, entry.modeName);
+      const goboCh = mode?.channels.find((c) => c.role === "gobo");
+      if (goboCh) {
+        found = true;
+        if (!isGroupMode) {
+          channelNum = goboCh.offset + 1;
+        }
+      }
+    }
+    return {
+      supported: found,
+      label: allLasers ? "Laser-Muster" : "Gobo / Muster",
+      channelNum,
+    };
+  }, [isGroupMode, groupMembers, selected, fixtures]);
 
   if (patch.length === 0 || !selected || !profile) {
     return (
@@ -127,6 +157,15 @@ export function LiveControlPanel({
       onApplyGroupState({ targetGroups: activeTargetGroups, color });
     } else {
       onUpdateBaseState(selected.id, { ...state, color });
+    }
+  };
+
+  const updateGobo = (raw: number) => {
+    const gobo = Math.max(0, Math.min(255, Math.round(raw)));
+    if (isGroupMode) {
+      onApplyGroupState({ targetGroups: activeTargetGroups, gobo });
+    } else {
+      onUpdateBaseState(selected.id, { ...state, gobo });
     }
   };
 
@@ -273,10 +312,64 @@ export function LiveControlPanel({
               tiltDeg={state.tiltDeg}
               panRangeDeg={profile.physical.panRangeDeg}
               tiltRangeDeg={profile.physical.tiltRangeDeg}
+              homeTiltDeg={profile.fixtureType === "laser" ? 0 : -35}
               onChange={(panDeg, tiltDeg) => updateSingle({ panDeg, tiltDeg })}
             />
           </div>
         )}
+
+      {/* Laser Pattern / Gobo Wheel (DMX 0-255) */}
+      {goboMeta.supported && (
+        <div className="space-y-2 rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-zinc-400">
+              {goboMeta.label}
+              {goboMeta.channelNum !== null ? ` · Ch ${goboMeta.channelNum}` : ""}
+              {isGroupMode ? " · Gruppe" : ""}
+            </span>
+            <div className="flex items-center gap-1">
+              <Button
+                size="xs"
+                variant="secondary"
+                title="Muster zurück (−5 mit Shift)"
+                onClick={(e) => updateGobo(state.gobo - (e.shiftKey ? 5 : 1))}
+                className="h-5 w-5 px-0"
+              >
+                <Minus className="h-2.5 w-2.5" />
+              </Button>
+              <span className="w-11 text-center font-mono text-[10px] text-zinc-200 tabular-nums">
+                DMX {state.gobo}
+              </span>
+              <Button
+                size="xs"
+                variant="secondary"
+                title="Muster weiter (+5 mit Shift)"
+                onClick={(e) => updateGobo(state.gobo + (e.shiftKey ? 5 : 1))}
+                className="h-5 w-5 px-0"
+              >
+                <Plus className="h-2.5 w-2.5" />
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                title="Auf 0 zurücksetzen"
+                onClick={() => updateGobo(0)}
+                className="h-5 w-5 px-0"
+              >
+                <RotateCcw className="h-2.5 w-2.5" />
+              </Button>
+            </div>
+          </div>
+          <Slider
+            accent="cyan"
+            min={0}
+            max={255}
+            step={1}
+            value={[state.gobo]}
+            onValueChange={([v]) => updateGobo(v)}
+          />
+        </div>
+      )}
 
       {/* Color Picker & Palettes */}
       <div className="space-y-2 rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3">

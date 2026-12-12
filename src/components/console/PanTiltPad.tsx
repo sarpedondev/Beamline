@@ -7,6 +7,7 @@ interface PanTiltPadProps {
   tiltDeg: number;
   panRangeDeg: number;
   tiltRangeDeg: number;
+  homeTiltDeg?: number;
   onChange: (panDeg: number, tiltDeg: number) => void;
 }
 
@@ -15,6 +16,7 @@ export function PanTiltPad({
   tiltDeg,
   panRangeDeg,
   tiltRangeDeg,
+  homeTiltDeg = -35,
   onChange,
 }: PanTiltPadProps) {
   const padRef = useRef<HTMLDivElement | null>(null);
@@ -52,7 +54,7 @@ export function PanTiltPad({
             size="xs"
             variant="ghost"
             title="Zentrieren"
-            onClick={() => onChange(0, -35)}
+            onClick={() => onChange(0, homeTiltDeg)}
             className="h-5 px-1.5 text-[10px]"
           >
             <RotateCcw className="h-2.5 w-2.5" />
