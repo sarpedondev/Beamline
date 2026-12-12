@@ -193,7 +193,8 @@ export function decodeFixtureFromDmx(
         break;
       }
       case "zoom": {
-        const z = readChannelNorm(dmx, coarseIdx, fineIdx);
+        const raw = readChannelNorm(dmx, coarseIdx, fineIdx);
+        const z = ch.inverted ? 1 - raw : raw;
         result.beamAngleDeg =
           profile.physical.beamAngleMinDeg +
           z * (profile.physical.beamAngleMaxDeg - profile.physical.beamAngleMinDeg);

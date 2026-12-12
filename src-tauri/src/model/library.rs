@@ -11,6 +11,7 @@ fn ch(name: &str, role: ChannelRole, offset: u16, default_value: u8) -> ChannelS
         fine_offset: None,
         segment: 0,
         default_value,
+        inverted: false,
         color_wheel_slots: vec![],
         shutter_range: None,
         dimmer_strobe: None,
@@ -359,6 +360,9 @@ pub fn laserworld_el_230rgb_mk2() -> FixtureProfile {
         ColorWheelSlot { name: "Green".into(), dmx_start: 14, dmx_end: 15, rgb: [0, 255, 40] },
     ];
 
+    let mut zoom = ch("Zoom / Size", ChannelRole::Zoom, 6, 75);
+    zoom.inverted = true;
+
     FixtureProfile {
         schema_version: FIXTURE_SCHEMA_VERSION,
         id: "laserworld-el-230rgb-mk2".to_string(),
@@ -386,7 +390,7 @@ pub fn laserworld_el_230rgb_mk2() -> FixtureProfile {
                 ch("Y-Axis Position", ChannelRole::Tilt, 3, 128),
                 ch("Scan Speed", ChannelRole::Speed, 4, 140),
                 ch("Pattern Speed", ChannelRole::Speed, 5, 96),
-                ch("Zoom / Size", ChannelRole::Zoom, 6, 180),
+                zoom,
                 color,
                 ch("Color Segment", ChannelRole::Control, 8, 0),
             ],

@@ -128,6 +128,10 @@ pub struct DimmerStrobeSpec {
     pub open_start: u8,
 }
 
+fn is_false(v: &bool) -> bool {
+    !*v
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChannelSpec {
@@ -145,6 +149,9 @@ pub struct ChannelSpec {
     /// Default DMX value when idle (0..255)
     #[serde(default)]
     pub default_value: u8,
+    /// If true, DMX 0 maps to 100% / max physical value and DMX 255 to 0% / min (e.g. Laserworld Zoom/Size)
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub inverted: bool,
     /// Optional color wheel slots when role == ColorWheel
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub color_wheel_slots: Vec<ColorWheelSlot>,

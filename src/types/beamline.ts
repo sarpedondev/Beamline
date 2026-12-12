@@ -73,6 +73,7 @@ export interface ChannelSpec {
   fineOffset?: number;
   segment: number;
   defaultValue: number;
+  inverted?: boolean;
   colorWheelSlots?: ColorWheelSlot[];
   shutterRange?: ShutterRange;
   dimmerStrobe?: DimmerStrobeSpec;
