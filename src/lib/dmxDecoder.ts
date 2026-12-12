@@ -72,16 +72,14 @@ export function decodeFixtureFromDmx(
       case "pan": {
         const norm = readChannelNorm(dmx, coarseIdx, fineIdx);
         const half = Math.max(profile.physical.panRangeDeg * 0.5, 1);
-        let deg = (norm * 2 - 1) * half;
-        if (patch.panInvert) deg = -deg;
+        const deg = (norm * 2 - 1) * half;
         result.panDeg = deg - patch.panOffsetDeg;
         break;
       }
       case "tilt": {
         const norm = readChannelNorm(dmx, coarseIdx, fineIdx);
         const half = Math.max(profile.physical.tiltRangeDeg * 0.5, 1);
-        let deg = (norm * 2 - 1) * half;
-        if (patch.tiltInvert) deg = -deg;
+        const deg = (norm * 2 - 1) * half;
         result.tiltDeg = deg - patch.tiltOffsetDeg;
         break;
       }

@@ -1253,7 +1253,9 @@ export function StageVisualizer({
             </span>
             <span className="font-mono text-zinc-400 tabular-nums">
               {gizmoMode === "translate"
-                ? `X ${displayedPos[0].toFixed(2)} · Y ${displayedPos[1].toFixed(2)} · Z ${displayedPos[2].toFixed(2)}m`
+                ? `X ${displayedPos[0].toFixed(2)} · Y ${displayedPos[1].toFixed(2)} · Z ${displayedPos[2].toFixed(2)}m${
+                    Math.abs(displayedRot[1]) >= 0.5 ? ` · Ry ${displayedRot[1].toFixed(0)}°` : ""
+                  }`
                 : `Rx ${displayedRot[0].toFixed(0)}° · Ry ${displayedRot[1].toFixed(0)}° · Rz ${displayedRot[2].toFixed(0)}°`}
             </span>
             <div className="flex items-center gap-0.5 border-l border-zinc-800 pl-1.5">

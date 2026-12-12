@@ -76,19 +76,21 @@ pub fn encode_fixture_to_dmx_with_options(
         match ch.role {
             ChannelRole::Pan => {
                 let half = (profile.physical.pan_range_deg * 0.5).max(1.0);
-                let mut deg = state.pan_deg + patch.pan_offset_deg;
+                let mut deg = state.pan_deg;
                 if patch.pan_invert {
                     deg = -deg;
                 }
+                deg += patch.pan_offset_deg;
                 let norm = ((deg / half) * 0.5 + 0.5).clamp(0.0, 1.0);
                 write_value(universe_buf, coarse_idx, fine_idx, norm);
             }
             ChannelRole::Tilt => {
                 let half = (profile.physical.tilt_range_deg * 0.5).max(1.0);
-                let mut deg = state.tilt_deg + patch.tilt_offset_deg;
+                let mut deg = state.tilt_deg;
                 if patch.tilt_invert {
                     deg = -deg;
                 }
+                deg += patch.tilt_offset_deg;
                 let norm = ((deg / half) * 0.5 + 0.5).clamp(0.0, 1.0);
                 write_value(universe_buf, coarse_idx, fine_idx, norm);
             }
@@ -202,20 +204,20 @@ pub fn decode_fixture_from_dmx(
             ChannelRole::Pan => {
                 let norm = read_value(universe_buf, coarse_idx, fine_idx);
                 let half = (profile.physical.pan_range_deg * 0.5).max(1.0);
-                let mut deg = (norm * 2.0 - 1.0) * half;
+                let mut deg = (norm * 2.0 - 1.0) * half - patch.pan_offset_deg;
                 if patch.pan_invert {
                     deg = -deg;
                 }
-                state.pan_deg = deg - patch.pan_offset_deg;
+                state.pan_deg = deg;
             }
             ChannelRole::Tilt => {
                 let norm = read_value(universe_buf, coarse_idx, fine_idx);
                 let half = (profile.physical.tilt_range_deg * 0.5).max(1.0);
-                let mut deg = (norm * 2.0 - 1.0) * half;
+                let mut deg = (norm * 2.0 - 1.0) * half - patch.tilt_offset_deg;
                 if patch.tilt_invert {
                     deg = -deg;
                 }
-                state.tilt_deg = deg - patch.tilt_offset_deg;
+                state.tilt_deg = deg;
             }
             ChannelRole::Dimmer => {
                 has_dimmer = true;
@@ -484,5 +486,50 @@ mod tests {
         let dark = AbstractFixtureState { dimmer: 0.0, shutter_open: false, ..st };
         encode_fixture_to_dmx(&dark, laser_patch, laser_prof, &mut buf);
         assert_eq!(buf[laser_base], 0);
+    }
+
+    #[test]
+    fn pan_offset_applies_after_invert_for_calibrated_home() {
+        let project = Project::default_mvp();
+        let profile = project
+            .fixtures
+            .iter()
+            .find(|f| f.id == "purelight-muvy-spot-one")
+            .unwrap();
+        let mut left = project.patch.iter().find(|p| p.id == "muvy-1").unwrap().clone();
+        let mut right = project.patch.iter().find(|p| p.id == "muvy-2").unwrap().clone();
+        left.pan_invert = false;
+        left.pan_offset_deg = 90.0;
+        right.pan_invert = true;
+        right.pan_offset_deg = 90.0;
+
+        // At pan = 0°, both L and R must output the exact same calibrated DMX (+90°)
+        let home = AbstractFixtureState {
+            dimmer: 1.0,
+            shutter_open: true,
+            strobe_hz: 0.0,
+            pan_deg: 0.0,
+            tilt_deg: 0.0,
+            color: [1.0, 1.0, 1.0],
+            zoom: 0.5,
+        };
+        let mut buf = [0u8; 512];
+        encode_fixture_to_dmx(&home, &left, profile, &mut buf);
+        encode_fixture_to_dmx(&home, &right, profile, &mut buf);
+        let l_base = (left.address - 1) as usize;
+        let r_base = (right.address - 1) as usize;
+        assert_eq!(buf[l_base], buf[r_base]);
+        assert_eq!(buf[l_base + 1], buf[r_base + 1]);
+
+        // At pan = +30°, L goes to +120° while inverted R goes to +60° (symmetric around +90° home)
+        let swept = AbstractFixtureState { pan_deg: 30.0, ..home };
+        encode_fixture_to_dmx(&swept, &left, profile, &mut buf);
+        encode_fixture_to_dmx(&swept, &right, profile, &mut buf);
+        assert!(buf[l_base] > buf[r_base]);
+
+        let dec_l = decode_fixture_from_dmx(&buf, &left, profile);
+        let dec_r = decode_fixture_from_dmx(&buf, &right, profile);
+        assert!((dec_l.pan_deg - 30.0).abs() < 0.05);
+        assert!((dec_r.pan_deg - 30.0).abs() < 0.05);
     }
 }

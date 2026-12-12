@@ -388,6 +388,80 @@ export function PatchPanel({
             />
           </div>
 
+          {/* Pan / Tilt Hardware Offset Calibration */}
+          {(selectedProfile.physical.panRangeDeg > 0 ||
+            selectedProfile.physical.tiltRangeDeg > 0) && (
+            <div className="space-y-2 border-t border-zinc-800/70 pt-2.5">
+              <div className="flex items-center justify-between">
+                <span className="text-[11px] font-medium text-zinc-400">
+                  DMX-Kalibrierung (Offset)
+                </span>
+                <div className="flex items-center gap-1">
+                  {[-90, 0, 90, 180].map((deg) => {
+                    const active = Math.abs(selected.panOffsetDeg - deg) < 0.01;
+                    return (
+                      <button
+                        key={deg}
+                        type="button"
+                        onClick={() => updatePatch({ panOffsetDeg: deg })}
+                        title={`Pan-Offset auf ${deg > 0 ? `+${deg}` : deg}° setzen`}
+                        className={`rounded border px-1.5 py-0.5 font-mono text-[9px] transition-colors cursor-pointer ${
+                          active
+                            ? "border-amber-500/60 bg-amber-500/15 text-amber-300"
+                            : "border-zinc-800 bg-zinc-950/70 text-zinc-500 hover:border-zinc-700 hover:text-zinc-300"
+                        }`}
+                      >
+                        {deg > 0 ? `+${deg}°` : `${deg}°`}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span className="text-[10px] text-zinc-500">Pan-Offset (°)</span>
+                  <Input
+                    type="number"
+                    step={5}
+                    min={-270}
+                    max={270}
+                    value={selected.panOffsetDeg}
+                    onChange={(e) =>
+                      updatePatch({
+                        panOffsetDeg: Math.max(
+                          -270,
+                          Math.min(270, Number(e.target.value) || 0),
+                        ),
+                      })
+                    }
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[10px] text-zinc-500">Tilt-Offset (°)</span>
+                  <Input
+                    type="number"
+                    step={5}
+                    min={-135}
+                    max={135}
+                    value={selected.tiltOffsetDeg}
+                    onChange={(e) =>
+                      updatePatch({
+                        tiltOffsetDeg: Math.max(
+                          -135,
+                          Math.min(135, Number(e.target.value) || 0),
+                        ),
+                      })
+                    }
+                  />
+                </label>
+              </div>
+              <p className="text-[10px] leading-relaxed text-zinc-500">
+                Richtet die reale Lampe bei P/T = 0° gerade aus (z. B. ±90°, wenn Tilt quer steht).
+              </p>
+            </div>
+          )}
+
           {/* Physical profile specs */}
           <div className="space-y-2 border-t border-zinc-800/70 pt-2.5">
             <div className="text-[11px] font-medium text-zinc-400">
