@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use tauri::State;
 use tauri::ipc::Response;
 
+use crate::dmx::open_dmx::SerialPortSummary;
 use crate::dmx::output::OutputConfig;
 use crate::engine::{EngineHandle, EngineSnapshot};
 use crate::model::fixture::FixtureProfile;
@@ -308,6 +309,11 @@ pub fn set_output_config(engine: State<'_, EngineHandle>, config: OutputConfig) 
         guard.output_dirty = true;
     }
     engine.snapshot()
+}
+
+#[tauri::command]
+pub fn list_serial_ports() -> Vec<SerialPortSummary> {
+    crate::dmx::open_dmx::list_serial_ports()
 }
 
 #[tauri::command]

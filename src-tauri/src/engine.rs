@@ -173,6 +173,9 @@ fn run_engine_loop(
 ) {
     let mut output: Box<dyn DmxOutput> = Box::new(NullOutput);
     let mut last_tick = Instant::now();
+    // Whether `last_output_error` currently holds a send error (as opposed to a
+    // driver creation error), so it can be cleared once sending recovers.
+    let mut send_error_shown = false;
 
     loop {
         let tick_start = Instant::now();
@@ -185,6 +188,10 @@ fn run_engine_loop(
             // Reinitialize output driver if config changed
             if guard.output_dirty {
                 guard.output_dirty = false;
+                send_error_shown = false;
+                // Release the old driver (e.g. close its serial port) before
+                // opening a new one that may target the same device.
+                drop(std::mem::replace(&mut output, Box::new(NullOutput)));
                 match create_output(&guard.output_config) {
                     Ok(drv) => {
                         output = drv;
@@ -214,10 +221,12 @@ fn run_engine_loop(
                 send_err = Some(e);
             }
         }
-        if send_err.is_some() {
-            if let Ok(mut guard) = data.lock() {
-                guard.last_output_error = send_err;
-            }
+        if (send_err.is_some() || send_error_shown)
+            && let Ok(mut guard) = data.lock()
+            && !guard.output_dirty
+        {
+            send_error_shown = send_err.is_some();
+            guard.last_output_error = send_err;
         }
 
         // Publish read-only DMX snapshot for frontend visualizer / monitor

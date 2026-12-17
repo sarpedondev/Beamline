@@ -342,7 +342,9 @@ export function App() {
             className="hidden items-center gap-1.5 rounded-md border border-zinc-800 bg-zinc-900/60 px-2 py-1 text-[10px] text-zinc-400 lg:flex"
             title={
               outputActive
-                ? `${snapshot.outputConfig.protocol.toUpperCase()} → ${snapshot.outputConfig.targetHost}:${snapshot.outputConfig.port}`
+                ? snapshot.outputConfig.protocol === "openDmx"
+                  ? `OPEN DMX → ${snapshot.outputConfig.serialPort} (Universe ${snapshot.outputConfig.universe})`
+                  : `${snapshot.outputConfig.protocol.toUpperCase()} → ${snapshot.outputConfig.targetHost}:${snapshot.outputConfig.port}`
                 : "DMX-Ausgabe deaktiviert (nur Visualizer)"
             }
           >

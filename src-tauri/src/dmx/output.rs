@@ -2,12 +2,16 @@ use std::net::UdpSocket;
 
 use serde::{Deserialize, Serialize};
 
+use super::open_dmx::OpenDmxOutput;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum OutputProtocol {
     None,
     ArtNet,
     Sacn,
+    /// Cheap FTDI USB-DMX cable driven directly via its (virtual) serial port.
+    OpenDmx,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -19,6 +23,16 @@ pub struct OutputConfig {
     /// Optional explicit port override (defaults: 6454 for Art-Net, 5568 for sACN)
     pub port: u16,
     pub enabled: bool,
+    /// Serial port of an FTDI "Open DMX" cable (e.g. "COM3" or "/dev/ttyUSB0").
+    #[serde(default)]
+    pub serial_port: String,
+    /// Universe sent to the Open DMX cable (single-universe device).
+    #[serde(default = "default_universe")]
+    pub universe: u16,
+}
+
+fn default_universe() -> u16 {
+    1
 }
 
 impl Default for OutputConfig {
@@ -28,6 +42,8 @@ impl Default for OutputConfig {
             target_host: "127.0.0.1".to_string(),
             port: 5568,
             enabled: false,
+            serial_port: String::new(),
+            universe: 1,
         }
     }
 }
@@ -183,6 +199,7 @@ pub fn create_output(cfg: &OutputConfig) -> Result<Box<dyn DmxOutput>, String> {
         OutputProtocol::None => Ok(Box::new(NullOutput)),
         OutputProtocol::ArtNet => Ok(Box::new(ArtNetOutput::new(&cfg.target_host, cfg.port)?)),
         OutputProtocol::Sacn => Ok(Box::new(SacnOutput::new(&cfg.target_host, cfg.port)?)),
+        OutputProtocol::OpenDmx => Ok(Box::new(OpenDmxOutput::new(&cfg.serial_port, cfg.universe)?)),
     }
 }
 

@@ -11,6 +11,7 @@ import type {
   PatchEntry,
   ProjectSummary,
   ProjectTemplate,
+  SerialPortSummary,
   ShowPhase,
   StageConfig,
 } from "../types/beamline";
@@ -76,6 +77,7 @@ export const api = {
 
   setOutputConfig: (config: OutputConfig) =>
     invoke<EngineSnapshot>("set_output_config", { config }),
+  listSerialPorts: () => invoke<SerialPortSummary[]>("list_serial_ports"),
 
   saveProject: (directory?: string) =>
     invoke<EngineSnapshot>("save_project", { directory: directory ?? null }),

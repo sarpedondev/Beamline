@@ -196,13 +196,23 @@ export interface Project {
   shows: ShowPhase[];
 }
 
-export type OutputProtocol = "none" | "artNet" | "sacn";
+export type OutputProtocol = "none" | "artNet" | "sacn" | "openDmx";
 
 export interface OutputConfig {
   protocol: OutputProtocol;
   targetHost: string;
   port: number;
   enabled: boolean;
+  /** Serial port of an FTDI "Open DMX" cable, e.g. "COM3" or "/dev/ttyUSB0". */
+  serialPort: string;
+  /** Universe sent to the Open DMX cable. */
+  universe: number;
+}
+
+export interface SerialPortSummary {
+  name: string;
+  description: string;
+  isFtdi: boolean;
 }
 
 export interface ProjectSummary {

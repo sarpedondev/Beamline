@@ -43,6 +43,7 @@ pub fn run() {
             commands::upsert_fixture_profile,
             commands::import_ofl_fixture,
             commands::set_output_config,
+            commands::list_serial_ports,
             commands::save_project,
             commands::load_project,
             commands::reset_default_project,
