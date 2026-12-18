@@ -41,6 +41,7 @@ pub fn run() {
             commands::upsert_patch_entry,
             commands::remove_patch_entry,
             commands::upsert_fixture_profile,
+            commands::reset_fixture_profile,
             commands::import_ofl_fixture,
             commands::set_output_config,
             commands::list_serial_ports,

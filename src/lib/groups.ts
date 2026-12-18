@@ -13,41 +13,33 @@ export interface ColorPalette {
   rgb: [number, number, number];
 }
 
+/** Labels for the generic, device-independent group ids. */
 const KNOWN_GROUP_LABELS: Record<string, string> = {
   "moving-heads": "Moving Heads",
   pars: "PARs",
-  "beam-effect": "BC-6",
+  "beam-effect": "Beam-Effekte",
   laser: "Laser",
-  "tmh-6": "TMH-6",
-  "muvy-spot": "MUVY Spot",
-  nanopar: "NANO PAR",
-  vymaksras: "Vymaksras",
   truss: "Truss",
   floor: "Floor",
 };
 
-const GROUP_PRIORITY: string[] = [
-  "moving-heads",
-  "pars",
-  "beam-effect",
-  "laser",
-  "truss",
-  "floor",
-  "tmh-6",
-  "muvy-spot",
-  "nanopar",
-  "vymaksras",
-];
+const GROUP_PRIORITY: string[] = ["moving-heads", "pars", "beam-effect", "laser", "truss", "floor"];
 
+/**
+ * Human-readable label for a group id. Unknown ids are derived from the id
+ * itself: "muvy-spot" → "Muvy Spot", short or numbered tokens stay upper case
+ * ("tmh-6" → "TMH-6").
+ */
 export function formatGroupLabel(groupId: string): string {
-  return (
-    KNOWN_GROUP_LABELS[groupId] ??
-    groupId
-      .split(/[-_]+/)
-      .filter(Boolean)
-      .map((s) => s[0].toUpperCase() + s.slice(1))
-      .join(" ")
-  );
+  const known = KNOWN_GROUP_LABELS[groupId];
+  if (known) return known;
+  const tokens = groupId.split(/[-_]+/).filter(Boolean);
+  return tokens
+    .map((t) => (/\d/.test(t) || t.length <= 3 ? t.toUpperCase() : t[0].toUpperCase() + t.slice(1)))
+    .reduce((label, token, i) => {
+      if (i === 0) return token;
+      return /^\d+$/.test(token) ? `${label}-${token}` : `${label} ${token}`;
+    }, "");
 }
 
 /** Collect all unique fixture groups from the active patch, sorted by studio importance. */

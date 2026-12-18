@@ -1,0 +1,270 @@
+{
+  "schemaVersion": 1,
+  "id": "eurolite-led-tmh-6",
+  "name": "LED TMH-6 Spot",
+  "manufacturer": "Eurolite",
+  "fixtureType": "movingHead",
+  "segmentCount": 1,
+  "physical": {
+    "panRangeDeg": 540.0,
+    "tiltRangeDeg": 270.0,
+    "panSpeedDegPerSec": 300.0,
+    "tiltSpeedDegPerSec": 220.0,
+    "beamAngleMinDeg": 11.0,
+    "beamAngleMaxDeg": 11.0,
+    "maxLumens": 4500.0
+  },
+  "modes": [
+    {
+      "name": "13ch 16-bit",
+      "channelCount": 13,
+      "channels": [
+        {
+          "name": "Pan",
+          "role": "pan",
+          "offset": 0,
+          "fineOffset": 1,
+          "segment": 0,
+          "defaultValue": 128
+        },
+        {
+          "name": "Tilt",
+          "role": "tilt",
+          "offset": 2,
+          "fineOffset": 3,
+          "segment": 0,
+          "defaultValue": 128
+        },
+        {
+          "name": "Pan/Tilt Speed",
+          "role": "speed",
+          "offset": 4,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Dimmer / Strobe",
+          "role": "dimmerStrobeCombo",
+          "offset": 5,
+          "segment": 0,
+          "defaultValue": 0,
+          "dimmerStrobe": {
+            "closedEnd": 7,
+            "dimmerStart": 8,
+            "dimmerEnd": 134,
+            "dimmerInverted": true,
+            "strobeStart": 135,
+            "strobeEnd": 239,
+            "strobeMinHz": 1.0,
+            "strobeMaxHz": 10.0,
+            "openStart": 240
+          }
+        },
+        {
+          "name": "Red",
+          "role": "red",
+          "offset": 6,
+          "segment": 0,
+          "defaultValue": 255
+        },
+        {
+          "name": "Green",
+          "role": "green",
+          "offset": 7,
+          "segment": 0,
+          "defaultValue": 255
+        },
+        {
+          "name": "Blue",
+          "role": "blue",
+          "offset": 8,
+          "segment": 0,
+          "defaultValue": 255
+        },
+        {
+          "name": "Color Macros",
+          "role": "control",
+          "offset": 9,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "RGB Speed",
+          "role": "speed",
+          "offset": 10,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Motion Macros",
+          "role": "control",
+          "offset": 11,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Gobos",
+          "role": "gobo",
+          "offset": 12,
+          "segment": 0,
+          "defaultValue": 0
+        }
+      ]
+    },
+    {
+      "name": "5ch Basic",
+      "channelCount": 5,
+      "channels": [
+        {
+          "name": "Pan",
+          "role": "pan",
+          "offset": 0,
+          "segment": 0,
+          "defaultValue": 128
+        },
+        {
+          "name": "Tilt",
+          "role": "tilt",
+          "offset": 1,
+          "segment": 0,
+          "defaultValue": 128
+        },
+        {
+          "name": "Dimmer / Strobe",
+          "role": "dimmerStrobeCombo",
+          "offset": 2,
+          "segment": 0,
+          "defaultValue": 0,
+          "dimmerStrobe": {
+            "closedEnd": 7,
+            "dimmerStart": 8,
+            "dimmerEnd": 134,
+            "dimmerInverted": true,
+            "strobeStart": 135,
+            "strobeEnd": 239,
+            "strobeMinHz": 1.0,
+            "strobeMaxHz": 10.0,
+            "openStart": 240
+          }
+        },
+        {
+          "name": "Color Macros",
+          "role": "colorWheel",
+          "offset": 3,
+          "segment": 0,
+          "defaultValue": 0,
+          "colorWheelSlots": [
+            {
+              "name": "White",
+              "dmxStart": 8,
+              "dmxEnd": 21,
+              "rgb": [
+                255,
+                255,
+                255
+              ]
+            },
+            {
+              "name": "Red",
+              "dmxStart": 22,
+              "dmxEnd": 35,
+              "rgb": [
+                255,
+                0,
+                0
+              ]
+            },
+            {
+              "name": "Green",
+              "dmxStart": 36,
+              "dmxEnd": 49,
+              "rgb": [
+                0,
+                255,
+                0
+              ]
+            },
+            {
+              "name": "Blue",
+              "dmxStart": 50,
+              "dmxEnd": 63,
+              "rgb": [
+                0,
+                0,
+                255
+              ]
+            },
+            {
+              "name": "Cyan",
+              "dmxStart": 64,
+              "dmxEnd": 77,
+              "rgb": [
+                0,
+                255,
+                255
+              ]
+            },
+            {
+              "name": "Magenta",
+              "dmxStart": 78,
+              "dmxEnd": 91,
+              "rgb": [
+                255,
+                0,
+                255
+              ]
+            },
+            {
+              "name": "Yellow",
+              "dmxStart": 92,
+              "dmxEnd": 105,
+              "rgb": [
+                255,
+                255,
+                0
+              ]
+            },
+            {
+              "name": "Purple",
+              "dmxStart": 106,
+              "dmxEnd": 119,
+              "rgb": [
+                140,
+                0,
+                255
+              ]
+            },
+            {
+              "name": "Orange",
+              "dmxStart": 120,
+              "dmxEnd": 133,
+              "rgb": [
+                255,
+                128,
+                0
+              ]
+            },
+            {
+              "name": "Pink",
+              "dmxStart": 148,
+              "dmxEnd": 161,
+              "rgb": [
+                255,
+                80,
+                180
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Gobos",
+          "role": "gobo",
+          "offset": 4,
+          "segment": 0,
+          "defaultValue": 0
+        }
+      ]
+    }
+  ],
+  "notes": "Art. 51785962 · 15W RGB TCL LED, 11° Spot, 540°/270°, 9 Gobos. Besonderheit: Ch 6 Dimmer 8–134 ist invertiert (100%→0%). Pan/Tilt-Speed (°/s) geschätzt."
+}

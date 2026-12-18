@@ -234,6 +234,9 @@ export interface LivePerformanceState {
   freeze: boolean;
 }
 
+/** builtin = shipped with Beamline, customized = built-in with user changes, user = own profile. */
+export type FixtureOrigin = "builtin" | "customized" | "user";
+
 export interface EngineSnapshot {
   project: Project;
   projectDir: string;
@@ -249,4 +252,5 @@ export interface EngineSnapshot {
   conflicts: PatchConflict[];
   beat: number;
   fps: number;
+  fixtureOrigins: Record<string, FixtureOrigin>;
 }

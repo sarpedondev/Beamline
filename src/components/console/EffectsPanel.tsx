@@ -193,7 +193,7 @@ export function EffectsPanel({
           <div className="pr-2">
             <div className="text-[11px] text-zinc-300">Manuell pausiert Effekte</div>
             <div className="text-[10px] text-zinc-500">
-              Stoppt Auto-Effekte, BC-6-Motor & Laser-Bewegung im Manuell-Modus
+              Stoppt Auto-Effekte, Effekt-Motoren & Laser-Bewegung im Manuell-Modus
             </div>
           </div>
           <Switch

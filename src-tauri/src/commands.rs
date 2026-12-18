@@ -7,6 +7,7 @@ use crate::dmx::open_dmx::SerialPortSummary;
 use crate::dmx::output::OutputConfig;
 use crate::engine::{EngineHandle, EngineSnapshot};
 use crate::model::fixture::FixtureProfile;
+use crate::model::library::is_builtin;
 use crate::model::ofl::import_ofl_json;
 use crate::model::patch::PatchEntry;
 use crate::model::project::{Project, ShowPhase};
@@ -271,16 +272,36 @@ pub fn remove_patch_entry(engine: State<'_, EngineHandle>, patch_id: String) -> 
 pub fn upsert_fixture_profile(
     engine: State<'_, EngineHandle>,
     profile: FixtureProfile,
-) -> EngineSnapshot {
+) -> Result<EngineSnapshot, String> {
     {
         let mut guard = engine.data.lock().expect("engine mutex poisoned");
-        if let Some(existing) = guard.project.fixtures.iter_mut().find(|f| f.id == profile.id) {
-            *existing = profile;
-        } else {
-            guard.project.fixtures.push(profile);
-        }
+        guard.library.save(profile)?;
+        guard.refresh_fixtures();
     }
-    engine.snapshot()
+    Ok(engine.snapshot())
+}
+
+/// Drops the user's copy of a profile: customized built-ins return to their
+/// original, user profiles are deleted (only if no patch entry uses them).
+#[tauri::command]
+pub fn reset_fixture_profile(
+    engine: State<'_, EngineHandle>,
+    fixture_id: String,
+) -> Result<EngineSnapshot, String> {
+    {
+        let mut guard = engine.data.lock().expect("engine mutex poisoned");
+        if !is_builtin(&fixture_id)
+            && let Some(entry) = guard.project.patch.iter().find(|p| p.fixture_id == fixture_id)
+        {
+            return Err(format!(
+                "Profil wird noch von '{}' im Patch verwendet.",
+                entry.name
+            ));
+        }
+        guard.library.reset(&fixture_id)?;
+        guard.refresh_fixtures();
+    }
+    Ok(engine.snapshot())
 }
 
 #[tauri::command]
@@ -292,11 +313,8 @@ pub fn import_ofl_fixture(
     let profile = import_ofl_json(&ofl_json, manufacturer.as_deref(), None).map_err(|e| e.to_string())?;
     {
         let mut guard = engine.data.lock().expect("engine mutex poisoned");
-        if let Some(existing) = guard.project.fixtures.iter_mut().find(|f| f.id == profile.id) {
-            *existing = profile;
-        } else {
-            guard.project.fixtures.push(profile);
-        }
+        guard.library.save(profile)?;
+        guard.refresh_fixtures();
     }
     Ok(engine.snapshot())
 }
@@ -339,11 +357,8 @@ pub fn save_project(
 pub fn reset_default_project(engine: State<'_, EngineHandle>) -> EngineSnapshot {
     {
         let mut guard = engine.data.lock().expect("engine mutex poisoned");
-        let project = Project::default_mvp();
-        guard.base_states = crate::engine::default_base_states(&project);
-        guard.overrides.clear();
-        guard.active_phase_id = None;
-        guard.project = project;
+        let dir = guard.project_dir.clone();
+        guard.activate_project(Project::default_mvp(), dir);
     }
     engine.snapshot()
 }
@@ -357,11 +372,7 @@ pub fn load_project(
     let project = Project::load_from_dir(&dir).map_err(|e| e.to_string())?;
     {
         let mut guard = engine.data.lock().expect("engine mutex poisoned");
-        guard.base_states = crate::engine::default_base_states(&project);
-        guard.overrides.clear();
-        guard.project = project;
-        guard.project_dir = dir.clone();
-        guard.active_phase_id = None;
+        guard.activate_project(project, dir.clone());
     }
     Project::remember_last_project(&dir);
     Ok(engine.snapshot())
@@ -388,7 +399,7 @@ pub fn create_project(
     let dir = Project::allocate_project_dir(&clean_name);
     {
         let mut guard = engine.data.lock().expect("engine mutex poisoned");
-        let mut project = match template.as_str() {
+        let project = match template.as_str() {
             "empty" => Project::empty_stage(clean_name.clone()),
             "duplicate" => {
                 let mut dup = guard.project.clone();
@@ -401,14 +412,8 @@ pub fn create_project(
                 def
             }
         };
-        project.ensure_builtin_fixtures();
         project.save_to_dir(&dir).map_err(|e| e.to_string())?;
-
-        guard.base_states = crate::engine::default_base_states(&project);
-        guard.overrides.clear();
-        guard.active_phase_id = None;
-        guard.project = project;
-        guard.project_dir = dir.clone();
+        guard.activate_project(project, dir.clone());
     }
     Project::remember_last_project(&dir);
     Ok(engine.snapshot())
@@ -478,11 +483,7 @@ pub fn import_project_json(
 
     {
         let mut guard = engine.data.lock().expect("engine mutex poisoned");
-        guard.base_states = crate::engine::default_base_states(&project);
-        guard.overrides.clear();
-        guard.active_phase_id = None;
-        guard.project = project;
-        guard.project_dir = dir.clone();
+        guard.activate_project(project, dir.clone());
     }
     Project::remember_last_project(&dir);
     Ok(engine.snapshot())

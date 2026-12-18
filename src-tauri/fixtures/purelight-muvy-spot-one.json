@@ -1,0 +1,678 @@
+{
+  "schemaVersion": 1,
+  "id": "purelight-muvy-spot-one",
+  "name": "MUVY SpotOne",
+  "manufacturer": "PURElight",
+  "fixtureType": "movingHead",
+  "segmentCount": 1,
+  "physical": {
+    "panRangeDeg": 540.0,
+    "tiltRangeDeg": 230.0,
+    "panSpeedDegPerSec": 340.0,
+    "tiltSpeedDegPerSec": 240.0,
+    "beamAngleMinDeg": 13.0,
+    "beamAngleMaxDeg": 13.0,
+    "maxLumens": 7500.0
+  },
+  "modes": [
+    {
+      "name": "12ch 16-bit (2022)",
+      "channelCount": 12,
+      "channels": [
+        {
+          "name": "Pan",
+          "role": "pan",
+          "offset": 0,
+          "fineOffset": 1,
+          "segment": 0,
+          "defaultValue": 128
+        },
+        {
+          "name": "Tilt",
+          "role": "tilt",
+          "offset": 2,
+          "fineOffset": 3,
+          "segment": 0,
+          "defaultValue": 128
+        },
+        {
+          "name": "Color Wheel",
+          "role": "colorWheel",
+          "offset": 4,
+          "segment": 0,
+          "defaultValue": 0,
+          "colorWheelSlots": [
+            {
+              "name": "White (Open)",
+              "dmxStart": 0,
+              "dmxEnd": 8,
+              "rgb": [
+                255,
+                255,
+                255
+              ]
+            },
+            {
+              "name": "Red",
+              "dmxStart": 9,
+              "dmxEnd": 19,
+              "rgb": [
+                255,
+                18,
+                18
+              ]
+            },
+            {
+              "name": "Yellow",
+              "dmxStart": 20,
+              "dmxEnd": 29,
+              "rgb": [
+                255,
+                225,
+                0
+              ]
+            },
+            {
+              "name": "Blue",
+              "dmxStart": 30,
+              "dmxEnd": 39,
+              "rgb": [
+                20,
+                75,
+                255
+              ]
+            },
+            {
+              "name": "Green",
+              "dmxStart": 40,
+              "dmxEnd": 49,
+              "rgb": [
+                20,
+                235,
+                65
+              ]
+            },
+            {
+              "name": "Orange",
+              "dmxStart": 50,
+              "dmxEnd": 59,
+              "rgb": [
+                255,
+                110,
+                0
+              ]
+            },
+            {
+              "name": "Pink / Purple",
+              "dmxStart": 60,
+              "dmxEnd": 69,
+              "rgb": [
+                255,
+                40,
+                185
+              ]
+            },
+            {
+              "name": "Cyan",
+              "dmxStart": 70,
+              "dmxEnd": 79,
+              "rgb": [
+                0,
+                225,
+                255
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Gobo Wheel",
+          "role": "gobo",
+          "offset": 5,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Shutter / Strobe",
+          "role": "shutterStrobe",
+          "offset": 6,
+          "segment": 0,
+          "defaultValue": 0,
+          "shutterRange": {
+            "closedValue": 0,
+            "openValue": 0,
+            "strobeStart": 10,
+            "strobeEnd": 249,
+            "strobeMinHz": 1.0,
+            "strobeMaxHz": 20.0,
+            "hasClosedState": false
+          }
+        },
+        {
+          "name": "Dimmer",
+          "role": "dimmer",
+          "offset": 7,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Pan/Tilt Speed",
+          "role": "speed",
+          "offset": 8,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Macro / Auto",
+          "role": "control",
+          "offset": 9,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Auto / Reset",
+          "role": "control",
+          "offset": 10,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Unused",
+          "role": "generic",
+          "offset": 11,
+          "segment": 0,
+          "defaultValue": 0
+        }
+      ]
+    },
+    {
+      "name": "11ch 16-bit (2019)",
+      "channelCount": 11,
+      "channels": [
+        {
+          "name": "Pan",
+          "role": "pan",
+          "offset": 0,
+          "fineOffset": 1,
+          "segment": 0,
+          "defaultValue": 128
+        },
+        {
+          "name": "Tilt",
+          "role": "tilt",
+          "offset": 2,
+          "fineOffset": 3,
+          "segment": 0,
+          "defaultValue": 128
+        },
+        {
+          "name": "Color Wheel",
+          "role": "colorWheel",
+          "offset": 4,
+          "segment": 0,
+          "defaultValue": 0,
+          "colorWheelSlots": [
+            {
+              "name": "White (Open)",
+              "dmxStart": 0,
+              "dmxEnd": 8,
+              "rgb": [
+                255,
+                255,
+                255
+              ]
+            },
+            {
+              "name": "Red",
+              "dmxStart": 9,
+              "dmxEnd": 19,
+              "rgb": [
+                255,
+                18,
+                18
+              ]
+            },
+            {
+              "name": "Yellow",
+              "dmxStart": 20,
+              "dmxEnd": 29,
+              "rgb": [
+                255,
+                225,
+                0
+              ]
+            },
+            {
+              "name": "Blue",
+              "dmxStart": 30,
+              "dmxEnd": 39,
+              "rgb": [
+                20,
+                75,
+                255
+              ]
+            },
+            {
+              "name": "Green",
+              "dmxStart": 40,
+              "dmxEnd": 49,
+              "rgb": [
+                20,
+                235,
+                65
+              ]
+            },
+            {
+              "name": "Orange",
+              "dmxStart": 50,
+              "dmxEnd": 59,
+              "rgb": [
+                255,
+                110,
+                0
+              ]
+            },
+            {
+              "name": "Pink / Purple",
+              "dmxStart": 60,
+              "dmxEnd": 69,
+              "rgb": [
+                255,
+                40,
+                185
+              ]
+            },
+            {
+              "name": "Cyan",
+              "dmxStart": 70,
+              "dmxEnd": 79,
+              "rgb": [
+                0,
+                225,
+                255
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Gobo Wheel",
+          "role": "gobo",
+          "offset": 5,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Shutter / Strobe",
+          "role": "shutterStrobe",
+          "offset": 6,
+          "segment": 0,
+          "defaultValue": 0,
+          "shutterRange": {
+            "closedValue": 0,
+            "openValue": 0,
+            "strobeStart": 10,
+            "strobeEnd": 249,
+            "strobeMinHz": 1.0,
+            "strobeMaxHz": 20.0,
+            "hasClosedState": false
+          }
+        },
+        {
+          "name": "Dimmer",
+          "role": "dimmer",
+          "offset": 7,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Pan/Tilt Speed",
+          "role": "speed",
+          "offset": 8,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Macro / Auto",
+          "role": "control",
+          "offset": 9,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Auto / Reset",
+          "role": "control",
+          "offset": 10,
+          "segment": 0,
+          "defaultValue": 0
+        }
+      ]
+    },
+    {
+      "name": "10ch 8-bit (2022)",
+      "channelCount": 10,
+      "channels": [
+        {
+          "name": "Pan",
+          "role": "pan",
+          "offset": 0,
+          "segment": 0,
+          "defaultValue": 128
+        },
+        {
+          "name": "Tilt",
+          "role": "tilt",
+          "offset": 1,
+          "segment": 0,
+          "defaultValue": 128
+        },
+        {
+          "name": "Color Wheel",
+          "role": "colorWheel",
+          "offset": 2,
+          "segment": 0,
+          "defaultValue": 0,
+          "colorWheelSlots": [
+            {
+              "name": "White (Open)",
+              "dmxStart": 0,
+              "dmxEnd": 8,
+              "rgb": [
+                255,
+                255,
+                255
+              ]
+            },
+            {
+              "name": "Red",
+              "dmxStart": 9,
+              "dmxEnd": 19,
+              "rgb": [
+                255,
+                18,
+                18
+              ]
+            },
+            {
+              "name": "Yellow",
+              "dmxStart": 20,
+              "dmxEnd": 29,
+              "rgb": [
+                255,
+                225,
+                0
+              ]
+            },
+            {
+              "name": "Blue",
+              "dmxStart": 30,
+              "dmxEnd": 39,
+              "rgb": [
+                20,
+                75,
+                255
+              ]
+            },
+            {
+              "name": "Green",
+              "dmxStart": 40,
+              "dmxEnd": 49,
+              "rgb": [
+                20,
+                235,
+                65
+              ]
+            },
+            {
+              "name": "Orange",
+              "dmxStart": 50,
+              "dmxEnd": 59,
+              "rgb": [
+                255,
+                110,
+                0
+              ]
+            },
+            {
+              "name": "Pink / Purple",
+              "dmxStart": 60,
+              "dmxEnd": 69,
+              "rgb": [
+                255,
+                40,
+                185
+              ]
+            },
+            {
+              "name": "Cyan",
+              "dmxStart": 70,
+              "dmxEnd": 79,
+              "rgb": [
+                0,
+                225,
+                255
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Gobo Wheel",
+          "role": "gobo",
+          "offset": 3,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Shutter / Strobe",
+          "role": "shutterStrobe",
+          "offset": 4,
+          "segment": 0,
+          "defaultValue": 0,
+          "shutterRange": {
+            "closedValue": 0,
+            "openValue": 0,
+            "strobeStart": 10,
+            "strobeEnd": 249,
+            "strobeMinHz": 1.0,
+            "strobeMaxHz": 20.0,
+            "hasClosedState": false
+          }
+        },
+        {
+          "name": "Dimmer",
+          "role": "dimmer",
+          "offset": 5,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Pan/Tilt Speed",
+          "role": "speed",
+          "offset": 6,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Macro / Auto",
+          "role": "control",
+          "offset": 7,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Auto / Reset",
+          "role": "control",
+          "offset": 8,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Unused",
+          "role": "generic",
+          "offset": 9,
+          "segment": 0,
+          "defaultValue": 0
+        }
+      ]
+    },
+    {
+      "name": "9ch 8-bit (2019)",
+      "channelCount": 9,
+      "channels": [
+        {
+          "name": "Pan",
+          "role": "pan",
+          "offset": 0,
+          "segment": 0,
+          "defaultValue": 128
+        },
+        {
+          "name": "Tilt",
+          "role": "tilt",
+          "offset": 1,
+          "segment": 0,
+          "defaultValue": 128
+        },
+        {
+          "name": "Color Wheel",
+          "role": "colorWheel",
+          "offset": 2,
+          "segment": 0,
+          "defaultValue": 0,
+          "colorWheelSlots": [
+            {
+              "name": "White (Open)",
+              "dmxStart": 0,
+              "dmxEnd": 8,
+              "rgb": [
+                255,
+                255,
+                255
+              ]
+            },
+            {
+              "name": "Red",
+              "dmxStart": 9,
+              "dmxEnd": 19,
+              "rgb": [
+                255,
+                18,
+                18
+              ]
+            },
+            {
+              "name": "Yellow",
+              "dmxStart": 20,
+              "dmxEnd": 29,
+              "rgb": [
+                255,
+                225,
+                0
+              ]
+            },
+            {
+              "name": "Blue",
+              "dmxStart": 30,
+              "dmxEnd": 39,
+              "rgb": [
+                20,
+                75,
+                255
+              ]
+            },
+            {
+              "name": "Green",
+              "dmxStart": 40,
+              "dmxEnd": 49,
+              "rgb": [
+                20,
+                235,
+                65
+              ]
+            },
+            {
+              "name": "Orange",
+              "dmxStart": 50,
+              "dmxEnd": 59,
+              "rgb": [
+                255,
+                110,
+                0
+              ]
+            },
+            {
+              "name": "Pink / Purple",
+              "dmxStart": 60,
+              "dmxEnd": 69,
+              "rgb": [
+                255,
+                40,
+                185
+              ]
+            },
+            {
+              "name": "Cyan",
+              "dmxStart": 70,
+              "dmxEnd": 79,
+              "rgb": [
+                0,
+                225,
+                255
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Gobo Wheel",
+          "role": "gobo",
+          "offset": 3,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Shutter / Strobe",
+          "role": "shutterStrobe",
+          "offset": 4,
+          "segment": 0,
+          "defaultValue": 0,
+          "shutterRange": {
+            "closedValue": 0,
+            "openValue": 0,
+            "strobeStart": 10,
+            "strobeEnd": 249,
+            "strobeMinHz": 1.0,
+            "strobeMaxHz": 20.0,
+            "hasClosedState": false
+          }
+        },
+        {
+          "name": "Dimmer",
+          "role": "dimmer",
+          "offset": 5,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Pan/Tilt Speed",
+          "role": "speed",
+          "offset": 6,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Macro / Auto",
+          "role": "control",
+          "offset": 7,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Auto / Reset",
+          "role": "control",
+          "offset": 8,
+          "segment": 0,
+          "defaultValue": 0
+        }
+      ]
+    }
+  ],
+  "notes": "LIG0016704-000 · 30/35W CREE White LED, 13° Spot, 540°/230°, 7-Farb-Rad + 7 Gobos. Je nach Firmware im Menü (CHnd) 11ch oder 12ch wählen."
+}

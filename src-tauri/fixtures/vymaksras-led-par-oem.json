@@ -1,0 +1,216 @@
+{
+  "schemaVersion": 1,
+  "id": "vymaksras-led-par-oem",
+  "name": "LED PAR (OEM Platzhalter)",
+  "manufacturer": "Vymaksras",
+  "fixtureType": "staticLight",
+  "segmentCount": 1,
+  "physical": {
+    "panRangeDeg": 0.0,
+    "tiltRangeDeg": 0.0,
+    "panSpeedDegPerSec": 0.0,
+    "tiltSpeedDegPerSec": 0.0,
+    "beamAngleMinDeg": 25.0,
+    "beamAngleMaxDeg": 25.0,
+    "maxLumens": 2500.0
+  },
+  "modes": [
+    {
+      "name": "7ch RGB (A001 OEM)",
+      "channelCount": 7,
+      "channels": [
+        {
+          "name": "Dimmer",
+          "role": "dimmer",
+          "offset": 0,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Red",
+          "role": "red",
+          "offset": 1,
+          "segment": 0,
+          "defaultValue": 255
+        },
+        {
+          "name": "Green",
+          "role": "green",
+          "offset": 2,
+          "segment": 0,
+          "defaultValue": 255
+        },
+        {
+          "name": "Blue",
+          "role": "blue",
+          "offset": 3,
+          "segment": 0,
+          "defaultValue": 255
+        },
+        {
+          "name": "Strobe",
+          "role": "shutterStrobe",
+          "offset": 4,
+          "segment": 0,
+          "defaultValue": 0,
+          "shutterRange": {
+            "closedValue": 0,
+            "openValue": 0,
+            "strobeStart": 8,
+            "strobeEnd": 255,
+            "strobeMinHz": 1.0,
+            "strobeMaxHz": 20.0,
+            "hasClosedState": false
+          }
+        },
+        {
+          "name": "Function / Mode",
+          "role": "control",
+          "offset": 5,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Program Speed",
+          "role": "speed",
+          "offset": 6,
+          "segment": 0,
+          "defaultValue": 0
+        }
+      ]
+    },
+    {
+      "name": "8ch RGBW (A001 OEM)",
+      "channelCount": 8,
+      "channels": [
+        {
+          "name": "Dimmer",
+          "role": "dimmer",
+          "offset": 0,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Red",
+          "role": "red",
+          "offset": 1,
+          "segment": 0,
+          "defaultValue": 255
+        },
+        {
+          "name": "Green",
+          "role": "green",
+          "offset": 2,
+          "segment": 0,
+          "defaultValue": 255
+        },
+        {
+          "name": "Blue",
+          "role": "blue",
+          "offset": 3,
+          "segment": 0,
+          "defaultValue": 255
+        },
+        {
+          "name": "White",
+          "role": "white",
+          "offset": 4,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Strobe",
+          "role": "shutterStrobe",
+          "offset": 5,
+          "segment": 0,
+          "defaultValue": 0,
+          "shutterRange": {
+            "closedValue": 0,
+            "openValue": 0,
+            "strobeStart": 8,
+            "strobeEnd": 255,
+            "strobeMinHz": 1.0,
+            "strobeMaxHz": 20.0,
+            "hasClosedState": false
+          }
+        },
+        {
+          "name": "Function / Mode",
+          "role": "control",
+          "offset": 6,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Program Speed",
+          "role": "speed",
+          "offset": 7,
+          "segment": 0,
+          "defaultValue": 0
+        }
+      ]
+    },
+    {
+      "name": "3ch RGB (d001)",
+      "channelCount": 3,
+      "channels": [
+        {
+          "name": "Red",
+          "role": "red",
+          "offset": 0,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Green",
+          "role": "green",
+          "offset": 1,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Blue",
+          "role": "blue",
+          "offset": 2,
+          "segment": 0,
+          "defaultValue": 0
+        }
+      ]
+    },
+    {
+      "name": "4ch RGBW (d001)",
+      "channelCount": 4,
+      "channels": [
+        {
+          "name": "Red",
+          "role": "red",
+          "offset": 0,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Green",
+          "role": "green",
+          "offset": 1,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Blue",
+          "role": "blue",
+          "offset": 2,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "White",
+          "role": "white",
+          "offset": 3,
+          "segment": 0,
+          "defaultValue": 0
+        }
+      ]
+    }
+  ],
+  "notes": "Kein offizielles Datenblatt unter 'Vymaksras' gefunden. Enthält die 4 gängigsten China-OEM-Modi (7ch/8ch/3ch/4ch) zum direkten Testen."
+}

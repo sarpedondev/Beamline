@@ -69,6 +69,9 @@ export const api = {
   removePatchEntry: (patchId: string) => invoke<EngineSnapshot>("remove_patch_entry", { patchId }),
   upsertFixtureProfile: (profile: FixtureProfile) =>
     invoke<EngineSnapshot>("upsert_fixture_profile", { profile }),
+  /** Reverts a customized built-in profile or deletes an unused user profile. */
+  resetFixtureProfile: (fixtureId: string) =>
+    invoke<EngineSnapshot>("reset_fixture_profile", { fixtureId }),
   importOflFixture: (oflJson: string, manufacturer?: string) =>
     invoke<EngineSnapshot>("import_ofl_fixture", {
       oflJson,

@@ -1,27 +1,52 @@
 import { useState } from "react";
-import { AlertTriangle, FileUp, Plus, Trash2 } from "lucide-react";
-import type { FixtureProfile, PatchConflict, PatchEntry } from "../../types/beamline";
+import { AlertTriangle, FileUp, Library, Pencil, Plus, Trash2 } from "lucide-react";
+import type {
+  FixtureOrigin,
+  FixtureProfile,
+  FixtureType,
+  PatchConflict,
+  PatchEntry,
+} from "../../types/beamline";
 import { findMode } from "../../lib/dmxDecoder";
 import { Button } from "../ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { Input } from "../ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { FixtureLibraryDialog } from "./FixtureLibraryDialog";
+
+/** Default groups for newly patched fixtures, so effects and palettes pick them up. */
+const GROUPS_BY_TYPE: Record<FixtureType, string[]> = {
+  movingHead: ["moving-heads"],
+  staticLight: ["pars"],
+  lightBar: ["pars"],
+  beamEffect: ["beam-effect"],
+  laser: ["laser"],
+};
+
+const ORIGIN_HINT: Record<FixtureOrigin, string> = {
+  builtin: "Eingebautes Profil",
+  customized: "Eingebautes Profil, angepasst",
+  user: "Eigenes Profil",
+};
 
 interface PatchPanelProps {
   fixtures: FixtureProfile[];
+  fixtureOrigins: Record<string, FixtureOrigin>;
   patch: PatchEntry[];
   conflicts: PatchConflict[];
   selectedPatchId: string | null;
   onSelectPatch: (id: string) => void;
   onUpsertPatch: (entry: PatchEntry) => void;
   onRemovePatch: (patchId: string) => void;
-  onUpsertFixture: (profile: FixtureProfile) => void;
+  onUpsertFixture: (profile: FixtureProfile) => Promise<void>;
+  onResetFixture: (fixtureId: string) => Promise<void>;
   onImportOfl: (oflJson: string, manufacturer?: string) => Promise<void>;
 }
 
 export function PatchPanel({
   fixtures,
+  fixtureOrigins,
   patch,
   conflicts,
   selectedPatchId,
@@ -29,8 +54,11 @@ export function PatchPanel({
   onUpsertPatch,
   onRemovePatch,
   onUpsertFixture,
+  onResetFixture,
   onImportOfl,
 }: PatchPanelProps) {
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryFixtureId, setLibraryFixtureId] = useState<string | null>(null);
   const [oflOpen, setOflOpen] = useState(false);
   const [oflJson, setOflJson] = useState("");
   const [oflManufacturer, setOflManufacturer] = useState("");
@@ -58,10 +86,11 @@ export function PatchPanel({
     }
 
     const index = patch.length + 1;
+    const sameProfile = patch.filter((p) => p.fixtureId === profile.id).length + 1;
     const offsetX = ((index % 2 === 0 ? 1 : -1) * Math.ceil(index / 2)) * 1.4;
     const newEntry: PatchEntry = {
       id: `fx-${Date.now()}`,
-      name: `MH Spot ${String(index).padStart(2, "0")}`,
+      name: `${profile.name} ${sameProfile}`,
       fixtureId: profile.id,
       modeName: mode.name,
       universe: 1,
@@ -72,7 +101,7 @@ export function PatchPanel({
       tiltInvert: false,
       panOffsetDeg: 0,
       tiltOffsetDeg: 0,
-      groups: ["moving-heads", "back-truss"],
+      groups: [...GROUPS_BY_TYPE[profile.fixtureType], "truss"],
     };
     onUpsertPatch(newEntry);
     onSelectPatch(newEntry.id);
@@ -107,12 +136,9 @@ export function PatchPanel({
     onUpsertPatch({ ...selected, ...partial });
   };
 
-  const updatePhysical = (partial: Partial<FixtureProfile["physical"]>) => {
-    if (!selectedProfile) return;
-    onUpsertFixture({
-      ...selectedProfile,
-      physical: { ...selectedProfile.physical, ...partial },
-    });
+  const openLibrary = (fixtureId: string | null) => {
+    setLibraryFixtureId(fixtureId);
+    setLibraryOpen(true);
   };
 
   return (
@@ -123,6 +149,28 @@ export function PatchPanel({
           <Plus className="h-3.5 w-3.5" />
           Fixture patchen
         </Button>
+
+        <Button
+          size="sm"
+          variant="secondary"
+          title="Fixture-Bibliothek: Profile ansehen, anlegen und bearbeiten"
+          onClick={() => openLibrary(selectedProfile?.id ?? null)}
+        >
+          <Library className="h-3.5 w-3.5" />
+          Bibliothek
+        </Button>
+
+        <FixtureLibraryDialog
+          open={libraryOpen}
+          onOpenChange={setLibraryOpen}
+          fixtures={fixtures}
+          origins={fixtureOrigins}
+          patch={patch}
+          initialFixtureId={libraryFixtureId}
+          onSave={onUpsertFixture}
+          onReset={onResetFixture}
+          onUpsertPatch={onUpsertPatch}
+        />
 
         <Dialog open={oflOpen} onOpenChange={setOflOpen}>
           <DialogTrigger asChild>
@@ -462,84 +510,21 @@ export function PatchPanel({
             </div>
           )}
 
-          {/* Physical profile specs */}
-          <div className="space-y-2 border-t border-zinc-800/70 pt-2.5">
-            <div className="text-[11px] font-medium text-zinc-400">
-              Physik ({selectedProfile.name})
+          {/* Profile */}
+          <div className="flex items-center justify-between gap-2 border-t border-zinc-800/70 pt-2.5">
+            <div className="min-w-0">
+              <div className="truncate text-[11px] font-medium text-zinc-400">
+                {selectedProfile.manufacturer} {selectedProfile.name}
+              </div>
+              <div className="text-[10px] text-zinc-500">
+                {ORIGIN_HINT[fixtureOrigins[selectedProfile.id] ?? "user"]} · gilt für alle
+                Projekte
+              </div>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <label className="space-y-1">
-                <span className="text-[10px] text-zinc-500">Pan-Bereich (°)</span>
-                <Input
-                  type="number"
-                  value={selectedProfile.physical.panRangeDeg}
-                  onChange={(e) =>
-                    updatePhysical({ panRangeDeg: Math.max(10, Number(e.target.value) || 540) })
-                  }
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[10px] text-zinc-500">Tilt-Bereich (°)</span>
-                <Input
-                  type="number"
-                  value={selectedProfile.physical.tiltRangeDeg}
-                  onChange={(e) =>
-                    updatePhysical({ tiltRangeDeg: Math.max(10, Number(e.target.value) || 270) })
-                  }
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[10px] text-zinc-500">Pan-Speed (°/s)</span>
-                <Input
-                  type="number"
-                  value={selectedProfile.physical.panSpeedDegPerSec}
-                  onChange={(e) =>
-                    updatePhysical({
-                      panSpeedDegPerSec: Math.max(10, Number(e.target.value) || 320),
-                    })
-                  }
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[10px] text-zinc-500">Tilt-Speed (°/s)</span>
-                <Input
-                  type="number"
-                  value={selectedProfile.physical.tiltSpeedDegPerSec}
-                  onChange={(e) =>
-                    updatePhysical({
-                      tiltSpeedDegPerSec: Math.max(10, Number(e.target.value) || 240),
-                    })
-                  }
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[10px] text-zinc-500">Beam Min (°)</span>
-                <Input
-                  type="number"
-                  value={selectedProfile.physical.beamAngleMinDeg}
-                  onChange={(e) =>
-                    updatePhysical({
-                      beamAngleMinDeg: Math.max(1, Number(e.target.value) || 10),
-                    })
-                  }
-                />
-              </label>
-              <label className="space-y-1">
-                <span className="text-[10px] text-zinc-500">Beam Max (°)</span>
-                <Input
-                  type="number"
-                  value={selectedProfile.physical.beamAngleMaxDeg}
-                  onChange={(e) =>
-                    updatePhysical({
-                      beamAngleMaxDeg: Math.max(
-                        selectedProfile.physical.beamAngleMinDeg,
-                        Number(e.target.value) || 28,
-                      ),
-                    })
-                  }
-                />
-              </label>
-            </div>
+            <Button size="sm" variant="secondary" onClick={() => openLibrary(selectedProfile.id)}>
+              <Pencil className="h-3.5 w-3.5" />
+              Profil bearbeiten
+            </Button>
           </div>
         </div>
       )}

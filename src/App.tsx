@@ -507,8 +507,12 @@ export function App() {
                       }
                     });
                   }}
+                  fixtureOrigins={snapshot.fixtureOrigins}
                   onUpsertFixture={(profile) =>
                     api.upsertFixtureProfile(profile).then(setSnapshot)
+                  }
+                  onResetFixture={(fixtureId) =>
+                    api.resetFixtureProfile(fixtureId).then(setSnapshot)
                   }
                   onImportOfl={async (oflJson, manufacturer) => {
                     const next = await api.importOflFixture(oflJson, manufacturer);

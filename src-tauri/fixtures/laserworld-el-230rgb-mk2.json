@@ -1,0 +1,163 @@
+{
+  "schemaVersion": 1,
+  "id": "laserworld-el-230rgb-mk2",
+  "name": "EL-230RGB MK2",
+  "manufacturer": "Laserworld",
+  "fixtureType": "laser",
+  "segmentCount": 1,
+  "physical": {
+    "panRangeDeg": 30.0,
+    "tiltRangeDeg": 30.0,
+    "panSpeedDegPerSec": 1800.0,
+    "tiltSpeedDegPerSec": 1800.0,
+    "beamAngleMinDeg": 8.0,
+    "beamAngleMaxDeg": 30.0,
+    "maxLumens": 6000.0
+  },
+  "modes": [
+    {
+      "name": "9ch DMX (MK2)",
+      "channelCount": 9,
+      "channels": [
+        {
+          "name": "Laser Mode",
+          "role": "laserMode",
+          "offset": 0,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Pattern Select",
+          "role": "gobo",
+          "offset": 1,
+          "segment": 0,
+          "defaultValue": 24
+        },
+        {
+          "name": "X-Axis Position",
+          "role": "pan",
+          "offset": 2,
+          "segment": 0,
+          "defaultValue": 128
+        },
+        {
+          "name": "Y-Axis Position",
+          "role": "tilt",
+          "offset": 3,
+          "segment": 0,
+          "defaultValue": 128
+        },
+        {
+          "name": "Scan Speed",
+          "role": "speed",
+          "offset": 4,
+          "segment": 0,
+          "defaultValue": 140
+        },
+        {
+          "name": "Pattern Speed",
+          "role": "speed",
+          "offset": 5,
+          "segment": 0,
+          "defaultValue": 96
+        },
+        {
+          "name": "Zoom / Size",
+          "role": "zoom",
+          "offset": 6,
+          "segment": 0,
+          "defaultValue": 75,
+          "inverted": true
+        },
+        {
+          "name": "Color",
+          "role": "colorWheel",
+          "offset": 7,
+          "segment": 0,
+          "defaultValue": 2,
+          "colorWheelSlots": [
+            {
+              "name": "White",
+              "dmxStart": 2,
+              "dmxEnd": 3,
+              "rgb": [
+                255,
+                255,
+                255
+              ]
+            },
+            {
+              "name": "Magenta",
+              "dmxStart": 4,
+              "dmxEnd": 5,
+              "rgb": [
+                255,
+                0,
+                255
+              ]
+            },
+            {
+              "name": "Cyan",
+              "dmxStart": 6,
+              "dmxEnd": 7,
+              "rgb": [
+                0,
+                255,
+                255
+              ]
+            },
+            {
+              "name": "Yellow",
+              "dmxStart": 8,
+              "dmxEnd": 9,
+              "rgb": [
+                255,
+                255,
+                0
+              ]
+            },
+            {
+              "name": "Blue",
+              "dmxStart": 10,
+              "dmxEnd": 11,
+              "rgb": [
+                0,
+                80,
+                255
+              ]
+            },
+            {
+              "name": "Red",
+              "dmxStart": 12,
+              "dmxEnd": 13,
+              "rgb": [
+                255,
+                0,
+                0
+              ]
+            },
+            {
+              "name": "Green",
+              "dmxStart": 14,
+              "dmxEnd": 15,
+              "rgb": [
+                0,
+                255,
+                40
+              ]
+            }
+          ]
+        },
+        {
+          "name": "Color Segment",
+          "role": "control",
+          "offset": 8,
+          "segment": 0,
+          "defaultValue": 0
+        }
+      ]
+    }
+  ],
+  "oflSource": "laserworld/el-400rgb-mk2-reference",
+  "notes": "230mW RGB (100mW R / 40mW G / 90mW B), max. 30° Scanwinkel, DIP 10 = OFF für DMX. Ch 8 Farb-Breakpoints stammen vom baugleichen EL-400RGB MK2 — am Gerät gegenprüfen."
+}

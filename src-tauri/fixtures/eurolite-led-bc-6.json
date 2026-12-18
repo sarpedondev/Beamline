@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "id": "eurolite-led-bc-6",
+  "name": "LED BC-6 Beam Effect",
+  "manufacturer": "Eurolite",
+  "fixtureType": "beamEffect",
+  "segmentCount": 1,
+  "physical": {
+    "panRangeDeg": 0.0,
+    "tiltRangeDeg": 0.0,
+    "panSpeedDegPerSec": 0.0,
+    "tiltSpeedDegPerSec": 0.0,
+    "beamAngleMinDeg": 180.0,
+    "beamAngleMaxDeg": 180.0,
+    "maxLumens": 1500.0
+  },
+  "modes": [
+    {
+      "name": "9ch DMX",
+      "channelCount": 9,
+      "channels": [
+        {
+          "name": "Mode (224=DMX)",
+          "role": "control",
+          "offset": 0,
+          "segment": 0,
+          "defaultValue": 224
+        },
+        {
+          "name": "Red (RR)",
+          "role": "red",
+          "offset": 1,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Green (GY)",
+          "role": "green",
+          "offset": 2,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Blue (BW)",
+          "role": "blue",
+          "offset": 3,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "LED Macros",
+          "role": "control",
+          "offset": 4,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Strobe / Blink",
+          "role": "shutterStrobe",
+          "offset": 5,
+          "segment": 0,
+          "defaultValue": 0,
+          "shutterRange": {
+            "closedValue": 0,
+            "openValue": 0,
+            "strobeStart": 64,
+            "strobeEnd": 191,
+            "strobeMinHz": 1.0,
+            "strobeMaxHz": 15.0,
+            "hasClosedState": false
+          }
+        },
+        {
+          "name": "Color Fade",
+          "role": "control",
+          "offset": 6,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Motor On/Off",
+          "role": "motor",
+          "offset": 7,
+          "segment": 0,
+          "defaultValue": 160
+        },
+        {
+          "name": "Motor Speed",
+          "role": "speed",
+          "offset": 8,
+          "segment": 0,
+          "defaultValue": 90
+        }
+      ]
+    }
+  ],
+  "notes": "Art. 51918806 · 6x1W LEDs (R/R/G/B/A/W), 180° Kuppel, 0–50 RPM. Ch 1 = 224 (DMX-Modus aktiv). Kein eigener Dimmer-Kanal → RGB wird skaliert."
+}

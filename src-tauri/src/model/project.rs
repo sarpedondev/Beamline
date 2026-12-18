@@ -7,9 +7,16 @@ use thiserror::Error;
 use super::fixture::FixtureProfile;
 use super::library::builtin_fixtures;
 use super::patch::PatchEntry;
-use super::state::{EffectKind, EffectLayer, MibConfig, StageConfig};
+use super::state::{EffectLayer, MibConfig, StageConfig};
 
 pub const PROJECT_SCHEMA_VERSION: u32 = 1;
+
+const DEFAULT_RIG_JSON: &str = include_str!("../../presets/default-rig.json");
+
+/// Pre-library projects kept a copy of every profile in this sub-folder.
+const LEGACY_FIXTURES_DIR: &str = "fixtures";
+/// After migration into the fixture library the old copies are kept here as a backup.
+const LEGACY_FIXTURES_BACKUP_DIR: &str = "fixtures-legacy";
 
 #[derive(Debug, Error)]
 pub enum ProjectError {
@@ -72,6 +79,9 @@ struct ProjectBundle {
 #[serde(rename_all = "camelCase")]
 pub struct Project {
     pub meta: ProjectMeta,
+    /// Runtime view of the fixture library. Not stored in the project folder;
+    /// in exported bundles it carries the profiles the patch uses.
+    #[serde(default)]
     pub fixtures: Vec<FixtureProfile>,
     pub patch: Vec<PatchEntry>,
     pub stage: StageConfig,
@@ -80,288 +90,13 @@ pub struct Project {
 }
 
 impl Project {
-    /// Complete 12-fixture rig matching the user's real hardware setup in Universe 1 (Ch 1–112).
+    /// The bundled default rig (`src-tauri/presets/default-rig.json`), with
+    /// the built-in fixture profiles attached.
     pub fn default_mvp() -> Self {
-        let fixtures = builtin_fixtures();
-
-        let patch = vec![
-            // 2x Eurolite LED TMH-6 (13ch 16-bit: Ch 1-13 & Ch 14-26)
-            PatchEntry {
-                id: "tmh6-1".to_string(),
-                name: "TMH-6 L".to_string(),
-                fixture_id: "eurolite-led-tmh-6".to_string(),
-                mode_name: "13ch 16-bit".to_string(),
-                universe: 1,
-                address: 1,
-                position: [-2.6, 4.2, -1.8],
-                rotation: [180.0, 0.0, 0.0],
-                pan_invert: false,
-                tilt_invert: false,
-                pan_offset_deg: 0.0,
-                tilt_offset_deg: 0.0,
-                groups: vec!["moving-heads".into(), "tmh-6".into(), "truss".into()],
-            },
-            PatchEntry {
-                id: "tmh6-2".to_string(),
-                name: "TMH-6 R".to_string(),
-                fixture_id: "eurolite-led-tmh-6".to_string(),
-                mode_name: "13ch 16-bit".to_string(),
-                universe: 1,
-                address: 14,
-                position: [2.6, 4.2, -1.8],
-                rotation: [180.0, 0.0, 0.0],
-                pan_invert: true,
-                tilt_invert: false,
-                pan_offset_deg: 0.0,
-                tilt_offset_deg: 0.0,
-                groups: vec!["moving-heads".into(), "tmh-6".into(), "truss".into()],
-            },
-            // 2x PURElight MUVY SpotOne (12ch 16-bit: Ch 27-38 & Ch 39-50)
-            PatchEntry {
-                id: "muvy-1".to_string(),
-                name: "MUVY Spot L".to_string(),
-                fixture_id: "purelight-muvy-spot-one".to_string(),
-                mode_name: "12ch 16-bit (2022)".to_string(),
-                universe: 1,
-                address: 27,
-                position: [-1.1, 4.2, -1.8],
-                rotation: [180.0, 0.0, 0.0],
-                pan_invert: false,
-                tilt_invert: false,
-                pan_offset_deg: 0.0,
-                tilt_offset_deg: 0.0,
-                groups: vec!["moving-heads".into(), "muvy-spot".into(), "truss".into()],
-            },
-            PatchEntry {
-                id: "muvy-2".to_string(),
-                name: "MUVY Spot R".to_string(),
-                fixture_id: "purelight-muvy-spot-one".to_string(),
-                mode_name: "12ch 16-bit (2022)".to_string(),
-                universe: 1,
-                address: 39,
-                position: [1.1, 4.2, -1.8],
-                rotation: [180.0, 0.0, 0.0],
-                pan_invert: true,
-                tilt_invert: false,
-                pan_offset_deg: 0.0,
-                tilt_offset_deg: 0.0,
-                groups: vec!["moving-heads".into(), "muvy-spot".into(), "truss".into()],
-            },
-            // 1x Laserworld EL-230RGB MK2 (9ch: Ch 51-59)
-            PatchEntry {
-                id: "laser-1".to_string(),
-                name: "EL-230RGB MK2".to_string(),
-                fixture_id: "laserworld-el-230rgb-mk2".to_string(),
-                mode_name: "9ch DMX (MK2)".to_string(),
-                universe: 1,
-                address: 51,
-                position: [0.0, 4.18, -1.7],
-                rotation: [108.0, 0.0, 0.0],
-                pan_invert: false,
-                tilt_invert: false,
-                pan_offset_deg: 0.0,
-                tilt_offset_deg: 0.0,
-                groups: vec!["laser".into(), "truss".into()],
-            },
-            // 1x Eurolite LED BC-6 Strahleneffekt (9ch: Ch 60-68)
-            PatchEntry {
-                id: "bc6-1".to_string(),
-                name: "LED BC-6".to_string(),
-                fixture_id: "eurolite-led-bc-6".to_string(),
-                mode_name: "9ch DMX".to_string(),
-                universe: 1,
-                address: 60,
-                position: [0.0, 4.46, -1.8],
-                rotation: [135.0, 0.0, 0.0],
-                pan_invert: false,
-                tilt_invert: false,
-                pan_offset_deg: 0.0,
-                tilt_offset_deg: 0.0,
-                groups: vec!["beam-effect".into(), "truss".into()],
-            },
-            // 2x lightmaXX LED NANO PAR 12x1W RGBW (8ch: Ch 69-76 & Ch 77-84)
-            PatchEntry {
-                id: "nanopar-1".to_string(),
-                name: "NANO PAR L".to_string(),
-                fixture_id: "lightmaxx-led-nano-par-12x1w".to_string(),
-                mode_name: "8ch RGBW".to_string(),
-                universe: 1,
-                address: 69,
-                position: [-3.5, 4.2, -1.8],
-                rotation: [155.0, 0.0, -10.0],
-                pan_invert: false,
-                tilt_invert: false,
-                pan_offset_deg: 0.0,
-                tilt_offset_deg: 0.0,
-                groups: vec!["pars".into(), "nanopar".into(), "truss".into()],
-            },
-            PatchEntry {
-                id: "nanopar-2".to_string(),
-                name: "NANO PAR R".to_string(),
-                fixture_id: "lightmaxx-led-nano-par-12x1w".to_string(),
-                mode_name: "8ch RGBW".to_string(),
-                universe: 1,
-                address: 77,
-                position: [3.5, 4.2, -1.8],
-                rotation: [155.0, 0.0, 10.0],
-                pan_invert: false,
-                tilt_invert: false,
-                pan_offset_deg: 0.0,
-                tilt_offset_deg: 0.0,
-                groups: vec!["pars".into(), "nanopar".into(), "truss".into()],
-            },
-            // 4x Vymaksras LED PAR OEM (7ch RGB: Ch 85-91, 92-98, 99-105, 106-112)
-            PatchEntry {
-                id: "vymaksras-1".to_string(),
-                name: "Vymaksras 1".to_string(),
-                fixture_id: "vymaksras-led-par-oem".to_string(),
-                mode_name: "7ch RGB (A001 OEM)".to_string(),
-                universe: 1,
-                address: 85,
-                position: [-3.2, 0.14, -2.5],
-                rotation: [18.0, 0.0, 0.0],
-                pan_invert: false,
-                tilt_invert: false,
-                pan_offset_deg: 0.0,
-                tilt_offset_deg: 0.0,
-                groups: vec!["pars".into(), "vymaksras".into(), "floor".into()],
-            },
-            PatchEntry {
-                id: "vymaksras-2".to_string(),
-                name: "Vymaksras 2".to_string(),
-                fixture_id: "vymaksras-led-par-oem".to_string(),
-                mode_name: "7ch RGB (A001 OEM)".to_string(),
-                universe: 1,
-                address: 92,
-                position: [-1.1, 0.14, -2.5],
-                rotation: [18.0, 0.0, 0.0],
-                pan_invert: false,
-                tilt_invert: false,
-                pan_offset_deg: 0.0,
-                tilt_offset_deg: 0.0,
-                groups: vec!["pars".into(), "vymaksras".into(), "floor".into()],
-            },
-            PatchEntry {
-                id: "vymaksras-3".to_string(),
-                name: "Vymaksras 3".to_string(),
-                fixture_id: "vymaksras-led-par-oem".to_string(),
-                mode_name: "7ch RGB (A001 OEM)".to_string(),
-                universe: 1,
-                address: 99,
-                position: [1.1, 0.14, -2.5],
-                rotation: [18.0, 0.0, 0.0],
-                pan_invert: false,
-                tilt_invert: false,
-                pan_offset_deg: 0.0,
-                tilt_offset_deg: 0.0,
-                groups: vec!["pars".into(), "vymaksras".into(), "floor".into()],
-            },
-            PatchEntry {
-                id: "vymaksras-4".to_string(),
-                name: "Vymaksras 4".to_string(),
-                fixture_id: "vymaksras-led-par-oem".to_string(),
-                mode_name: "7ch RGB (A001 OEM)".to_string(),
-                universe: 1,
-                address: 106,
-                position: [3.2, 0.14, -2.5],
-                rotation: [18.0, 0.0, 0.0],
-                pan_invert: false,
-                tilt_invert: false,
-                pan_offset_deg: 0.0,
-                tilt_offset_deg: 0.0,
-                groups: vec!["pars".into(), "vymaksras".into(), "floor".into()],
-            },
-        ];
-
-        Self {
-            meta: ProjectMeta {
-                schema_version: PROJECT_SCHEMA_VERSION,
-                name: "Beamline Rig".to_string(),
-                bpm: 124.0,
-                mib: MibConfig::default(),
-            },
-            fixtures,
-            patch,
-            stage: StageConfig::default(),
-            effects: vec![
-                EffectLayer {
-                    id: "fx-circle".to_string(),
-                    name: "Pan/Tilt Circle".to_string(),
-                    kind: EffectKind::PanTiltCircle,
-                    enabled: false,
-                    target_groups: vec!["moving-heads".to_string()],
-                    speed_cycles_per_beat: 0.125,
-                    size: 28.0,
-                    mix: 1.0,
-                    phase_spread_deg: 90.0,
-                    priority: 10,
-                },
-                EffectLayer {
-                    id: "fx-fig8".to_string(),
-                    name: "Figure-8 Sweep".to_string(),
-                    kind: EffectKind::PanTiltFigure8,
-                    enabled: false,
-                    target_groups: vec!["moving-heads".to_string()],
-                    speed_cycles_per_beat: 0.125,
-                    size: 32.0,
-                    mix: 1.0,
-                    phase_spread_deg: 90.0,
-                    priority: 15,
-                },
-                EffectLayer {
-                    id: "fx-pulse".to_string(),
-                    name: "Dimmer Pulse".to_string(),
-                    kind: EffectKind::DimmerPulse,
-                    enabled: false,
-                    target_groups: vec![],
-                    speed_cycles_per_beat: 0.5,
-                    size: 0.75,
-                    mix: 1.0,
-                    phase_spread_deg: 45.0,
-                    priority: 20,
-                },
-                EffectLayer {
-                    id: "fx-rainbow".to_string(),
-                    name: "Color Rainbow".to_string(),
-                    kind: EffectKind::ColorRainbow,
-                    enabled: false,
-                    target_groups: vec![],
-                    speed_cycles_per_beat: 0.0625,
-                    size: 1.0,
-                    mix: 1.0,
-                    phase_spread_deg: 35.0,
-                    priority: 25,
-                },
-                EffectLayer {
-                    id: "fx-strobe".to_string(),
-                    name: "Strobe Burst".to_string(),
-                    kind: EffectKind::Strobe,
-                    enabled: false,
-                    target_groups: vec![],
-                    speed_cycles_per_beat: 1.0,
-                    size: 10.0,
-                    mix: 1.0,
-                    phase_spread_deg: 0.0,
-                    priority: 30,
-                },
-            ],
-            shows: vec![
-                ShowPhase {
-                    id: "phase-chill".to_string(),
-                    name: "Intro / Ambient".to_string(),
-                    effect_ids: vec!["fx-circle".to_string()],
-                },
-                ShowPhase {
-                    id: "phase-drop".to_string(),
-                    name: "Drop / Peak".to_string(),
-                    effect_ids: vec![
-                        "fx-fig8".to_string(),
-                        "fx-pulse".to_string(),
-                        "fx-rainbow".to_string(),
-                    ],
-                },
-            ],
-        }
+        let mut project: Project = serde_json::from_str(DEFAULT_RIG_JSON)
+            .expect("bundled default-rig.json is a valid project");
+        project.fixtures = builtin_fixtures();
+        project
     }
 
     pub fn data_root() -> PathBuf {
@@ -495,44 +230,36 @@ impl Project {
     }
 
     /// Export the entire project into a single portable `.beamline.json` string.
+    /// Only the fixture profiles used by the patch are included.
     pub fn export_bundle_json(&self) -> Result<String, ProjectError> {
+        let mut project = self.clone();
+        project
+            .fixtures
+            .retain(|f| self.patch.iter().any(|p| p.fixture_id == f.id));
         let bundle = ProjectBundle {
             schema_version: PROJECT_SCHEMA_VERSION,
-            project: self.clone(),
+            project,
         };
         Ok(serde_json::to_string_pretty(&bundle)?)
     }
 
     /// Import a project from either a wrapped `ProjectBundle` JSON or a raw `Project` JSON.
+    /// Embedded fixture profiles stay in `fixtures` until the caller hands them
+    /// to the fixture library.
     pub fn import_bundle_json(raw: &str) -> Result<Self, ProjectError> {
-        let mut project = match serde_json::from_str::<ProjectBundle>(raw) {
+        Ok(match serde_json::from_str::<ProjectBundle>(raw) {
             Ok(bundle) => bundle.project,
             Err(_) => serde_json::from_str::<Project>(raw)?,
-        };
-        project.ensure_builtin_fixtures();
-        Ok(project)
-    }
-
-    /// Ensure all built-in fixture profiles exist in this project's library.
-    pub fn ensure_builtin_fixtures(&mut self) {
-        for builtin in builtin_fixtures() {
-            if !self.fixtures.iter().any(|f| f.id == builtin.id) {
-                self.fixtures.push(builtin);
-            }
-        }
+        })
     }
 
     /// Save the project as clean, readable JSON files inside a project folder.
+    /// Fixture profiles live in the shared fixture library, not in the project.
     pub fn save_to_dir(&self, dir: &Path) -> Result<(), ProjectError> {
-        let fixtures_dir = dir.join("fixtures");
-        fs::create_dir_all(&fixtures_dir)?;
+        fs::create_dir_all(dir)?;
+        retire_legacy_fixtures_dir(dir)?;
 
         write_json(&dir.join("project.json"), &self.meta)?;
-
-        for fixture in &self.fixtures {
-            let file_name = format!("{}.json", fixture.id);
-            write_json(&fixtures_dir.join(file_name), fixture)?;
-        }
 
         write_json(
             &dir.join("patch.json"),
@@ -569,12 +296,14 @@ impl Project {
         Ok(())
     }
 
-    /// Load a project from a folder containing JSON files.
+    /// Load a project from a folder containing JSON files. Profiles found in a
+    /// legacy `fixtures/` sub-folder are returned in `fixtures` so the caller
+    /// can migrate them into the fixture library.
     pub fn load_from_dir(dir: &Path) -> Result<Self, ProjectError> {
         let meta: ProjectMeta = read_json(&dir.join("project.json"))?;
 
         let mut fixtures = Vec::new();
-        let fixtures_dir = dir.join("fixtures");
+        let fixtures_dir = dir.join(LEGACY_FIXTURES_DIR);
         if fixtures_dir.is_dir() {
             let mut paths: Vec<PathBuf> = fs::read_dir(&fixtures_dir)?
                 .filter_map(|e| e.ok().map(|e| e.path()))
@@ -591,17 +320,31 @@ impl Project {
         let effects: VersionedList<EffectLayer> = read_json(&dir.join("effects.json"))?;
         let shows: VersionedList<ShowPhase> = read_json(&dir.join("shows.json"))?;
 
-        let mut project = Self {
+        Ok(Self {
             meta,
             fixtures,
             patch: patch.items,
             stage: stage.stage,
             effects: effects.items,
             shows: shows.items,
-        };
-        project.ensure_builtin_fixtures();
-        Ok(project)
+        })
     }
+}
+
+/// Moves a pre-library `fixtures/` folder aside once the project is saved in
+/// the new format (its profiles were adopted by the library on load).
+fn retire_legacy_fixtures_dir(dir: &Path) -> Result<(), ProjectError> {
+    let legacy = dir.join(LEGACY_FIXTURES_DIR);
+    if !legacy.is_dir() {
+        return Ok(());
+    }
+    let backup = dir.join(LEGACY_FIXTURES_BACKUP_DIR);
+    if backup.exists() {
+        fs::remove_dir_all(&legacy)?;
+    } else {
+        fs::rename(&legacy, &backup)?;
+    }
+    Ok(())
 }
 
 pub fn slugify_project_id(name: &str) -> String {
@@ -663,8 +406,28 @@ mod tests {
         project.save_to_dir(&tmp).unwrap();
         let loaded = Project::load_from_dir(&tmp).unwrap();
         assert_eq!(loaded.meta.name, project.meta.name);
-        assert_eq!(loaded.fixtures.len(), 6);
+        assert!(loaded.fixtures.is_empty(), "profiles live in the library, not the project");
+        assert!(!tmp.join(LEGACY_FIXTURES_DIR).exists());
         assert_eq!(loaded.patch.len(), 12);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn legacy_fixture_folder_is_read_then_retired_on_save() {
+        let tmp = std::env::temp_dir().join(format!("beamline-test-{}", uuid::Uuid::new_v4()));
+        let project = Project::default_mvp();
+        project.save_to_dir(&tmp).unwrap();
+        let legacy = tmp.join(LEGACY_FIXTURES_DIR);
+        fs::create_dir_all(&legacy).unwrap();
+        write_json(&legacy.join("x.json"), &project.fixtures[0]).unwrap();
+
+        let loaded = Project::load_from_dir(&tmp).unwrap();
+        assert_eq!(loaded.fixtures.len(), 1);
+
+        loaded.save_to_dir(&tmp).unwrap();
+        assert!(!legacy.exists());
+        assert!(tmp.join(LEGACY_FIXTURES_BACKUP_DIR).join("x.json").is_file());
+        assert!(Project::load_from_dir(&tmp).unwrap().fixtures.is_empty());
         let _ = fs::remove_dir_all(&tmp);
     }
 
@@ -683,5 +446,11 @@ mod tests {
         let imported = Project::import_bundle_json(&json).unwrap();
         assert_eq!(imported.meta.name, project.meta.name);
         assert_eq!(imported.patch.len(), project.patch.len());
+        // Every built-in is patched in the default rig, so all six travel along.
+        assert_eq!(imported.fixtures.len(), 6);
+
+        let empty_json = Project::empty_stage("Leer".into()).export_bundle_json().unwrap();
+        assert!(Project::import_bundle_json(&empty_json).unwrap().fixtures.is_empty());
     }
 }
+

@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "id": "lightmaxx-led-nano-par-12x1w",
+  "name": "LED NANO PAR 12x1W RGBW",
+  "manufacturer": "lightmaXX",
+  "fixtureType": "staticLight",
+  "segmentCount": 1,
+  "physical": {
+    "panRangeDeg": 0.0,
+    "tiltRangeDeg": 0.0,
+    "panSpeedDegPerSec": 0.0,
+    "tiltSpeedDegPerSec": 0.0,
+    "beamAngleMinDeg": 25.0,
+    "beamAngleMaxDeg": 25.0,
+    "maxLumens": 1200.0
+  },
+  "modes": [
+    {
+      "name": "8ch RGBW",
+      "channelCount": 8,
+      "channels": [
+        {
+          "name": "Mode (0=DMX)",
+          "role": "control",
+          "offset": 0,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Color / Program",
+          "role": "control",
+          "offset": 1,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Program Speed",
+          "role": "speed",
+          "offset": 2,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Dimmer",
+          "role": "dimmer",
+          "offset": 3,
+          "segment": 0,
+          "defaultValue": 0
+        },
+        {
+          "name": "Red",
+          "role": "red",
+          "offset": 4,
+          "segment": 0,
+          "defaultValue": 255
+        },
+        {
+          "name": "Green",
+          "role": "green",
+          "offset": 5,
+          "segment": 0,
+          "defaultValue": 255
+        },
+        {
+          "name": "Blue",
+          "role": "blue",
+          "offset": 6,
+          "segment": 0,
+          "defaultValue": 255
+        },
+        {
+          "name": "White",
+          "role": "white",
+          "offset": 7,
+          "segment": 0,
+          "defaultValue": 0
+        }
+      ]
+    }
+  ],
+  "oflSource": "lightmaxx/led-nano-par-rgbw",
+  "notes": "LIG0013274-000 · 12x1W RGBW, 25° Abstrahlwinkel, 1020 Lux @ 1m. Ch 1 bleibt auf 0 (DMX-Modus)."
+}

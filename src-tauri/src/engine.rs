@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::dmx::codec::encode_fixture_to_dmx_with_options;
 use crate::dmx::output::{DmxOutput, NullOutput, OutputConfig, create_output};
 use crate::model::fixture::{FixtureProfile, FixtureType};
+use crate::model::library::{FixtureLibrary, FixtureOrigin};
 use crate::model::patch::{PatchConflict, PatchEntry, validate_patch};
 use crate::model::project::Project;
 use crate::model::state::{
@@ -56,7 +57,30 @@ pub struct EngineData {
     pub last_output_error: Option<String>,
     pub beat: f64,
     pub fps: f32,
+    /// Shared fixture library; `project.fixtures` mirrors `library.profiles()`.
+    pub library: FixtureLibrary,
     mib_trackers: HashMap<String, MibTracker>,
+}
+
+impl EngineData {
+    /// Makes `project` the active project: profiles it still carries (older
+    /// project folders, imported bundles) are adopted into the library, then
+    /// its fixture list is replaced by the library view.
+    pub fn activate_project(&mut self, mut project: Project, project_dir: PathBuf) {
+        self.library.adopt_missing(&project.fixtures);
+        project.fixtures = self.library.profiles();
+        self.base_states = default_base_states(&project);
+        self.overrides.clear();
+        self.mib_trackers.clear();
+        self.active_phase_id = None;
+        self.project = project;
+        self.project_dir = project_dir;
+    }
+
+    /// Re-syncs the active project after the fixture library changed.
+    pub fn refresh_fixtures(&mut self) {
+        self.project.fixtures = self.library.profiles();
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -76,6 +100,8 @@ pub struct EngineSnapshot {
     pub conflicts: Vec<PatchConflict>,
     pub beat: f64,
     pub fps: f32,
+    /// Where each fixture profile comes from (built-in, customized, user).
+    pub fixture_origins: BTreeMap<String, FixtureOrigin>,
 }
 
 pub struct EngineHandle {
@@ -96,12 +122,10 @@ impl EngineHandle {
             _ => Project::default_mvp(),
         };
 
-        let base_states = default_base_states(&project);
-
-        let data = Arc::new(Mutex::new(EngineData {
-            project,
-            project_dir,
-            base_states,
+        let mut engine_data = EngineData {
+            project: Project::default_mvp(),
+            project_dir: project_dir.clone(),
+            base_states: HashMap::new(),
             overrides: HashMap::new(),
             blackout: false,
             grand_master: 1.0,
@@ -113,8 +137,11 @@ impl EngineHandle {
             last_output_error: None,
             beat: 0.0,
             fps: DMX_HZ as f32,
+            library: FixtureLibrary::open(FixtureLibrary::default_dir()),
             mib_trackers: HashMap::new(),
-        }));
+        };
+        engine_data.activate_project(project, project_dir);
+        let data = Arc::new(Mutex::new(engine_data));
 
         let universes = Arc::new(RwLock::new(BTreeMap::new()));
 
@@ -149,6 +176,7 @@ impl EngineHandle {
             conflicts,
             beat: guard.beat,
             fps: guard.fps,
+            fixture_origins: guard.library.origins(),
         }
     }
 
@@ -484,69 +512,60 @@ fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
     }
 }
 
+/// Initial "look" after loading a project, chosen by fixture type so it works
+/// for any profile. Moving heads alternate between two colors and mirror
+/// their pan so a rig is immediately readable in the visualizer.
 pub fn default_base_states(project: &Project) -> HashMap<String, AbstractFixtureState> {
     let mut base_states = HashMap::new();
+    let mut moving_head_idx = 0usize;
     for p in &project.patch {
-        let state = match p.fixture_id.as_str() {
-            "eurolite-led-tmh-6" => AbstractFixtureState {
-                dimmer: 0.85,
-                shutter_open: true,
-                strobe_hz: 0.0,
-                pan_deg: 18.0,
-                tilt_deg: -32.0,
-                color: [0.15, 0.78, 1.0],
-                zoom: 0.5,
-                gobo: 0,
-            },
-            "purelight-muvy-spot-one" => AbstractFixtureState {
-                dimmer: 0.85,
-                shutter_open: true,
-                strobe_hz: 0.0,
-                pan_deg: -14.0,
-                tilt_deg: -36.0,
-                color: [1.0, 0.72, 0.2],
-                zoom: 0.5,
-                gobo: 0,
-            },
-            "laserworld-el-230rgb-mk2" => AbstractFixtureState {
+        let fixture_type = project
+            .fixtures
+            .iter()
+            .find(|f| f.id == p.fixture_id)
+            .map(|f| f.fixture_type);
+        let base = AbstractFixtureState {
+            shutter_open: true,
+            strobe_hz: 0.0,
+            pan_deg: 0.0,
+            tilt_deg: 0.0,
+            zoom: 0.5,
+            gobo: 0,
+            ..AbstractFixtureState::default()
+        };
+        let state = match fixture_type {
+            Some(FixtureType::MovingHead) => {
+                let even = moving_head_idx.is_multiple_of(2);
+                moving_head_idx += 1;
+                AbstractFixtureState {
+                    dimmer: 0.85,
+                    pan_deg: if even { 16.0 } else { -16.0 },
+                    tilt_deg: -34.0,
+                    color: if even { [0.15, 0.78, 1.0] } else { [1.0, 0.72, 0.2] },
+                    ..base
+                }
+            }
+            Some(FixtureType::Laser) => AbstractFixtureState {
                 dimmer: 0.8,
-                shutter_open: true,
-                strobe_hz: 0.0,
-                pan_deg: 0.0,
-                tilt_deg: 0.0,
                 color: [0.0, 1.0, 0.3],
                 zoom: 0.75,
                 gobo: 24,
+                ..base
             },
-            "eurolite-led-bc-6" => AbstractFixtureState {
+            Some(FixtureType::BeamEffect) => AbstractFixtureState {
                 dimmer: 0.7,
-                shutter_open: true,
-                strobe_hz: 0.0,
-                pan_deg: 0.0,
-                tilt_deg: 0.0,
                 color: [0.95, 0.25, 0.75],
-                zoom: 0.5,
-                gobo: 0,
+                ..base
             },
-            "lightmaxx-led-nano-par-12x1w" => AbstractFixtureState {
+            Some(FixtureType::StaticLight) | Some(FixtureType::LightBar) => AbstractFixtureState {
                 dimmer: 0.75,
-                shutter_open: true,
-                strobe_hz: 0.0,
-                pan_deg: 0.0,
-                tilt_deg: 0.0,
                 color: [0.2, 0.45, 1.0],
-                zoom: 0.5,
-                gobo: 0,
+                ..base
             },
-            _ => AbstractFixtureState {
+            None => AbstractFixtureState {
                 dimmer: 0.65,
-                shutter_open: true,
-                strobe_hz: 0.0,
-                pan_deg: 0.0,
-                tilt_deg: 0.0,
                 color: [0.65, 0.2, 1.0],
-                zoom: 0.5,
-                gobo: 0,
+                ..base
             },
         };
         base_states.insert(p.id.clone(), state);
@@ -581,6 +600,7 @@ mod tests {
             last_output_error: None,
             beat: 0.0,
             fps: 44.0,
+            library: FixtureLibrary::in_memory(),
             mib_trackers: HashMap::new(),
         };
 
@@ -625,6 +645,7 @@ mod tests {
             last_output_error: None,
             beat: 1.5,
             fps: 44.0,
+            library: FixtureLibrary::in_memory(),
             mib_trackers: HashMap::new(),
         };
 
@@ -646,4 +667,52 @@ mod tests {
         let frames_killed = evaluate_frame(&mut data, 0.023);
         assert_eq!(frames_killed[&1][50], 0);
     }
+
+    #[test]
+    fn activating_project_ignores_stale_builtin_copies() {
+        let mut data = EngineData {
+            project: Project::default_mvp(),
+            project_dir: PathBuf::from("."),
+            base_states: HashMap::new(),
+            overrides: HashMap::new(),
+            blackout: false,
+            grand_master: 1.0,
+            active_phase_id: None,
+            manual_pauses_effects: true,
+            live_performance: LivePerformanceState::default(),
+            output_config: OutputConfig::default(),
+            output_dirty: false,
+            last_output_error: None,
+            beat: 0.0,
+            fps: 44.0,
+            library: FixtureLibrary::in_memory(),
+            mib_trackers: HashMap::new(),
+        };
+
+        // A project folder from before the library still carries an old copy
+        // of a built-in profile plus one profile of its own.
+        let mut legacy = Project::default_mvp();
+        let laser_id = "laserworld-el-230rgb-mk2";
+        for f in legacy.fixtures.iter_mut().filter(|f| f.id == laser_id) {
+            f.modes[0].channels.iter_mut().for_each(|c| c.inverted = false);
+        }
+        let mut own = legacy.fixtures[0].clone();
+        own.id = "acme-wash".into();
+        legacy.fixtures.push(own);
+
+        data.activate_project(legacy, PathBuf::from("."));
+
+        let builtin = crate::model::library::builtin_fixtures()
+            .into_iter()
+            .find(|f| f.id == laser_id)
+            .unwrap();
+        let active = data.project.fixtures.iter().find(|f| f.id == laser_id).unwrap();
+        assert_eq!(
+            serde_json::to_value(active).unwrap(),
+            serde_json::to_value(&builtin).unwrap()
+        );
+        assert!(data.project.fixtures.iter().any(|f| f.id == "acme-wash"));
+        assert_eq!(data.base_states.len(), data.project.patch.len());
+    }
+
 }
