@@ -98,6 +98,8 @@ shows the state (green = connected) and opens the mapping:
   absolute values (0–127), the factory default.
 - Everything is saved immediately to `midi.json`; the **JSON** button edits it directly.
 
+Cheat sheet of the suggested layout (which pad/knob does what): [docs/MPD218.md](docs/MPD218.md).
+
 Only one program can open a MIDI input on Windows: close other DAWs/MIDI tools first.
 
 ```json
