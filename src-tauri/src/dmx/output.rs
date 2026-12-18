@@ -14,8 +14,10 @@ pub enum OutputProtocol {
     OpenDmx,
 }
 
+/// Missing keys fall back to `OutputConfig::default()`, so a hand-edited
+/// `settings.json` only needs the values that differ.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct OutputConfig {
     pub protocol: OutputProtocol,
     /// Destination IP (e.g. "127.0.0.1" for local OLA daemon or LAN Art-Net/sACN node)

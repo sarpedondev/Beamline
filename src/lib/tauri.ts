@@ -1,8 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AbstractFixtureState,
+  BackupImportResult,
   EffectLayer,
   EngineSnapshot,
+  FileExportResult,
   FixtureOverride,
   FixtureProfile,
   LivePerformanceState,
@@ -97,6 +99,13 @@ export const api = {
       json,
       name: name?.trim() ? name : null,
     }),
+  /** Writes the active project into the Downloads folder and reveals it. */
+  exportProjectFile: () => invoke<FileExportResult>("export_project_file"),
+  /** Writes a full backup (all projects, own fixtures, settings) into Downloads. */
+  exportBackup: () => invoke<FileExportResult>("export_backup"),
+  importBackup: (json: string) => invoke<BackupImportResult>("import_backup", { json }),
+  /** Opens the Beamline data folder in the file manager; returns its path. */
+  openDataDir: () => invoke<string>("open_data_dir"),
 };
 
 export function parseBinaryDmxFrame(buffer: ArrayBuffer): Map<number, Uint8Array> {

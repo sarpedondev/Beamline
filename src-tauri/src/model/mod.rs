@@ -1,6 +1,9 @@
+pub mod backup;
 pub mod fixture;
+pub mod fsutil;
 pub mod library;
 pub mod ofl;
 pub mod patch;
 pub mod project;
+pub mod settings;
 pub mod state;

@@ -28,6 +28,25 @@ If WebKitGTK renders a blank window on NVIDIA + Wayland, run with:
 WEBKIT_DISABLE_DMABUF_RENDERER=1 bun run tauri dev
 ```
 
+## Data, JSON files & moving to another computer
+
+Everything Beamline stores is plain, hand-editable JSON in the data folder
+(`%LOCALAPPDATA%\beamline` on Windows, `~/.local/share/beamline` on Linux,
+`~/Library/Application Support/beamline` on macOS). **Projekte → Datenordner öffnen** opens it.
+
+| Path | Content |
+| --- | --- |
+| `settings.json` | DMX output (protocol, IP / serial port, universe, on/off). Missing keys use defaults. |
+| `fixtures/*.json` | Own and customized fixture profiles (stock profiles are built into the app: `src-tauri/fixtures/`). |
+| `default-project/`, `projects/<name>/` | One folder per project: `project.json`, `patch.json`, `stage.json`, `effects.json`, `shows.json`. |
+| `last_project.txt` | Project opened on start. |
+
+To move everything to another laptop: **Projekte → Komplett-Backup exportieren** writes one
+`beamline-backup-<date>.json` (all projects, own fixture profiles, output settings) into the Downloads
+folder; on the other machine use **Backup importieren**. Imported output settings stay switched off
+until you pick the port and enable them. A single project can be shared with **Export (.json)** /
+**JSON importieren**.
+
 ## Releases & Auto-Updates (GitHub Actions)
 
 The workflow in `.github/workflows/release.yml` automatically builds, signs, and publishes installers plus `latest.json` for **Windows** (`.exe` / `.msi`), **Linux** (`.AppImage` / `.deb` / `.rpm`), and **macOS** (Apple Silicon & Intel `.dmg`).

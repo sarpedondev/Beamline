@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::fixture::FixtureProfile;
+use super::fsutil::write_atomic;
 use super::library::builtin_fixtures;
 use super::patch::PatchEntry;
 use super::state::{EffectLayer, MibConfig, StageConfig};
@@ -73,6 +74,19 @@ pub struct ProjectSummary {
 struct ProjectBundle {
     pub schema_version: u32,
     pub project: Project,
+    /// Ids of embedded profiles that were customized or user-made on the
+    /// exporting machine; those replace the importer's version. Other embedded
+    /// profiles are only adopted when the importer does not know the id.
+    #[serde(default)]
+    pub custom_fixture_ids: Vec<String>,
+}
+
+/// A project read from a `.beamline.json` bundle.
+#[derive(Debug, Clone)]
+pub struct ImportedBundle {
+    /// `project.fixtures` holds the profiles embedded in the bundle.
+    pub project: Project,
+    pub custom_fixture_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -146,7 +160,11 @@ impl Project {
 
     /// Allocate a unique project folder under `projects/<slug>`.
     pub fn allocate_project_dir(name: &str) -> PathBuf {
-        let root = Self::projects_root();
+        Self::allocate_project_dir_in(&Self::projects_root(), name)
+    }
+
+    /// Allocate a unique `<root>/<slug>` folder that does not exist yet.
+    pub fn allocate_project_dir_in(root: &Path, name: &str) -> PathBuf {
         let slug = slugify_project_id(name);
         let first = root.join(&slug);
         if !first.exists() {
@@ -161,8 +179,9 @@ impl Project {
         root.join(format!("{slug}-{}", uuid::Uuid::new_v4()))
     }
 
-    /// List all saved projects across `default-project` and `projects/*`, marking the active one.
-    pub fn list_projects(active_dir: &Path, active_project: &Project) -> Vec<ProjectSummary> {
+    /// All project folders: `default-project` (if saved or active), every
+    /// `projects/*` folder with a `project.json`, and the active folder.
+    pub fn project_dirs(active_dir: &Path) -> Vec<PathBuf> {
         let mut dirs_to_scan: Vec<PathBuf> = Vec::new();
 
         let default_dir = Self::default_directory();
@@ -185,9 +204,13 @@ impl Project {
         if !dirs_to_scan.iter().any(|existing| same_path(existing, active_dir)) {
             dirs_to_scan.push(active_dir.to_path_buf());
         }
+        dirs_to_scan
+    }
 
+    /// List all saved projects across `default-project` and `projects/*`, marking the active one.
+    pub fn list_projects(active_dir: &Path, active_project: &Project) -> Vec<ProjectSummary> {
         let mut summaries = Vec::new();
-        for dir in dirs_to_scan {
+        for dir in Self::project_dirs(active_dir) {
             let is_active = same_path(&dir, active_dir);
             let id = dir
                 .file_name()
@@ -230,26 +253,40 @@ impl Project {
     }
 
     /// Export the entire project into a single portable `.beamline.json` string.
-    /// Only the fixture profiles used by the patch are included.
-    pub fn export_bundle_json(&self) -> Result<String, ProjectError> {
+    /// Only the fixture profiles used by the patch are included;
+    /// `custom_fixture_ids` names the library's customized / user profiles.
+    pub fn export_bundle_json(&self, custom_fixture_ids: &[String]) -> Result<String, ProjectError> {
         let mut project = self.clone();
         project
             .fixtures
             .retain(|f| self.patch.iter().any(|p| p.fixture_id == f.id));
+        let custom_fixture_ids = project
+            .fixtures
+            .iter()
+            .filter(|f| custom_fixture_ids.contains(&f.id))
+            .map(|f| f.id.clone())
+            .collect();
         let bundle = ProjectBundle {
             schema_version: PROJECT_SCHEMA_VERSION,
             project,
+            custom_fixture_ids,
         };
         Ok(serde_json::to_string_pretty(&bundle)?)
     }
 
     /// Import a project from either a wrapped `ProjectBundle` JSON or a raw `Project` JSON.
-    /// Embedded fixture profiles stay in `fixtures` until the caller hands them
-    /// to the fixture library.
-    pub fn import_bundle_json(raw: &str) -> Result<Self, ProjectError> {
+    /// Embedded fixture profiles stay in `project.fixtures` until the caller
+    /// hands them to the fixture library.
+    pub fn import_bundle_json(raw: &str) -> Result<ImportedBundle, ProjectError> {
         Ok(match serde_json::from_str::<ProjectBundle>(raw) {
-            Ok(bundle) => bundle.project,
-            Err(_) => serde_json::from_str::<Project>(raw)?,
+            Ok(bundle) => ImportedBundle {
+                project: bundle.project,
+                custom_fixture_ids: bundle.custom_fixture_ids,
+            },
+            Err(_) => ImportedBundle {
+                project: serde_json::from_str::<Project>(raw)?,
+                custom_fixture_ids: Vec::new(),
+            },
         })
     }
 
@@ -380,7 +417,7 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
 
 fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), ProjectError> {
     let pretty = serde_json::to_string_pretty(value)?;
-    fs::write(path, pretty)?;
+    write_atomic(path, pretty.as_bytes())?;
     Ok(())
 }
 
@@ -442,15 +479,25 @@ mod tests {
         assert_eq!(empty.fixtures.len(), 6);
 
         let project = Project::default_mvp();
-        let json = project.export_bundle_json().unwrap();
+        let custom = vec![project.fixtures[2].id.clone(), "not-patched".to_string()];
+        let json = project.export_bundle_json(&custom).unwrap();
         let imported = Project::import_bundle_json(&json).unwrap();
-        assert_eq!(imported.meta.name, project.meta.name);
-        assert_eq!(imported.patch.len(), project.patch.len());
+        assert_eq!(imported.project.meta.name, project.meta.name);
+        assert_eq!(imported.project.patch.len(), project.patch.len());
         // Every built-in is patched in the default rig, so all six travel along.
-        assert_eq!(imported.fixtures.len(), 6);
+        assert_eq!(imported.project.fixtures.len(), 6);
+        assert_eq!(imported.custom_fixture_ids, vec![project.fixtures[2].id.clone()]);
 
-        let empty_json = Project::empty_stage("Leer".into()).export_bundle_json().unwrap();
-        assert!(Project::import_bundle_json(&empty_json).unwrap().fixtures.is_empty());
+        let empty_json = Project::empty_stage("Leer".into()).export_bundle_json(&custom).unwrap();
+        let empty = Project::import_bundle_json(&empty_json).unwrap();
+        assert!(empty.project.fixtures.is_empty());
+        assert!(empty.custom_fixture_ids.is_empty());
+
+        // Bundles from older versions have no customFixtureIds; raw projects work too.
+        let raw = serde_json::to_string(&project).unwrap();
+        let from_raw = Project::import_bundle_json(&raw).unwrap();
+        assert!(from_raw.custom_fixture_ids.is_empty());
+        assert_eq!(from_raw.project.patch.len(), 12);
     }
 }
 

@@ -1,16 +1,19 @@
 use std::path::PathBuf;
 
+use serde::Serialize;
 use tauri::State;
 use tauri::ipc::Response;
 
 use crate::dmx::open_dmx::SerialPortSummary;
 use crate::dmx::output::OutputConfig;
 use crate::engine::{EngineHandle, EngineSnapshot};
+use crate::model::backup::{self, BackupSource, build_backup, parse_backup, restore_backup};
 use crate::model::fixture::FixtureProfile;
 use crate::model::library::is_builtin;
 use crate::model::ofl::import_ofl_json;
 use crate::model::patch::PatchEntry;
-use crate::model::project::{Project, ShowPhase};
+use crate::model::project::{Project, ShowPhase, slugify_project_id};
+use crate::model::settings::AppSettings;
 use crate::model::state::{
     AbstractFixtureState, EffectLayer, FixtureOverride, LivePerformanceState, MibConfig,
     StageConfig,
@@ -323,8 +326,16 @@ pub fn import_ofl_fixture(
 pub fn set_output_config(engine: State<'_, EngineHandle>, config: OutputConfig) -> EngineSnapshot {
     {
         let mut guard = engine.data.lock().expect("engine mutex poisoned");
-        guard.output_config = config;
+        guard.output_config = config.clone();
         guard.output_dirty = true;
+    }
+    // Persist so the output comes back after a restart. A failure here must
+    // not block the live output change, so it is only logged.
+    let path = AppSettings::default_path();
+    let mut settings = AppSettings::load_from(&path);
+    settings.output = config;
+    if let Err(err) = settings.save_to(&path) {
+        eprintln!("Beamline: {err}");
     }
     engine.snapshot()
 }
@@ -462,10 +473,23 @@ pub fn delete_project(
     Ok(Project::list_projects(&guard.project_dir, &guard.project))
 }
 
+fn active_bundle_json(engine: &EngineHandle) -> Result<String, String> {
+    let guard = engine.data.lock().expect("engine mutex poisoned");
+    let custom_ids: Vec<String> = guard
+        .library
+        .custom_profiles()
+        .into_iter()
+        .map(|p| p.id)
+        .collect();
+    guard
+        .project
+        .export_bundle_json(&custom_ids)
+        .map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 pub fn export_project_json(engine: State<'_, EngineHandle>) -> Result<String, String> {
-    let guard = engine.data.lock().expect("engine mutex poisoned");
-    guard.project.export_bundle_json().map_err(|e| e.to_string())
+    active_bundle_json(&engine)
 }
 
 #[tauri::command]
@@ -474,7 +498,8 @@ pub fn import_project_json(
     json: String,
     name: Option<String>,
 ) -> Result<EngineSnapshot, String> {
-    let mut project = Project::import_bundle_json(&json).map_err(|e| e.to_string())?;
+    let imported = Project::import_bundle_json(&json).map_err(|e| e.to_string())?;
+    let mut project = imported.project;
     if let Some(custom_name) = name.filter(|n| !n.trim().is_empty()) {
         project.meta.name = custom_name.trim().to_string();
     }
@@ -483,8 +508,152 @@ pub fn import_project_json(
 
     {
         let mut guard = engine.data.lock().expect("engine mutex poisoned");
+        // Profiles the exporting machine had customized replace the local
+        // version; all others are only added if unknown (activate_project).
+        for profile in &project.fixtures {
+            if imported.custom_fixture_ids.contains(&profile.id)
+                && let Err(err) = guard.library.import(profile.clone())
+            {
+                eprintln!("Beamline: fixture {} not imported: {err}", profile.id);
+            }
+        }
         guard.activate_project(project, dir.clone());
     }
     Project::remember_last_project(&dir);
     Ok(engine.snapshot())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FileExportResult {
+    pub path: String,
+    pub project_count: usize,
+    pub fixture_count: usize,
+    pub warnings: Vec<String>,
+}
+
+/// Writes the active project as `<name>.beamline.json` into the Downloads
+/// folder and shows it in the file manager.
+#[tauri::command]
+pub fn export_project_file(engine: State<'_, EngineHandle>) -> Result<FileExportResult, String> {
+    let json = active_bundle_json(&engine)?;
+    let (name, fixture_count) = {
+        let guard = engine.data.lock().expect("engine mutex poisoned");
+        let used = guard
+            .project
+            .fixtures
+            .iter()
+            .filter(|f| guard.project.patch.iter().any(|p| p.fixture_id == f.id))
+            .count();
+        (guard.project.meta.name.clone(), used)
+    };
+    let stem = format!("{}.beamline", slugify_project_id(&name));
+    let path = backup::write_export(&stem, &json)?;
+    let _ = tauri_plugin_opener::reveal_item_in_dir(&path);
+    Ok(FileExportResult {
+        path: path.to_string_lossy().to_string(),
+        project_count: 1,
+        fixture_count,
+        warnings: Vec::new(),
+    })
+}
+
+/// Writes a full backup (all projects, own fixture profiles, settings) into
+/// the Downloads folder and shows it in the file manager.
+#[tauri::command]
+pub fn export_backup(engine: State<'_, EngineHandle>) -> Result<FileExportResult, String> {
+    let source = {
+        let guard = engine.data.lock().expect("engine mutex poisoned");
+        let settings = AppSettings {
+            output: guard.output_config.clone(),
+            ..AppSettings::load_from(&AppSettings::default_path())
+        };
+        BackupSource::new(settings, &guard.library, &guard.project_dir, &guard.project)
+    };
+    // Disk work without the engine lock, so DMX keeps running smoothly.
+    let dirs = Project::project_dirs(&source.active_dir);
+    let (backup, warnings) = build_backup(&source, &dirs);
+    let json = serde_json::to_string_pretty(&backup).map_err(|e| e.to_string())?;
+    let stem = format!("beamline-backup-{}", backup::today_utc());
+    let path = backup::write_export(&stem, &json)?;
+    let _ = tauri_plugin_opener::reveal_item_in_dir(&path);
+    Ok(FileExportResult {
+        path: path.to_string_lossy().to_string(),
+        project_count: backup.projects.len(),
+        fixture_count: backup.fixtures.len(),
+        warnings,
+    })
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupImportResult {
+    pub snapshot: EngineSnapshot,
+    pub projects_imported: usize,
+    pub projects_unchanged: usize,
+    pub fixtures_imported: usize,
+    /// False when the output was running and its settings were left alone.
+    pub output_settings_applied: bool,
+    pub warnings: Vec<String>,
+}
+
+/// Restores a full backup: adds its projects (identical ones are not
+/// duplicated), takes over its fixture profiles and output settings and
+/// opens the project that was active when the backup was made. Imported
+/// output settings stay switched off until armed on this machine; if the
+/// output is running right now, its settings are not touched at all.
+#[tauri::command]
+pub fn import_backup(
+    engine: State<'_, EngineHandle>,
+    json: String,
+) -> Result<BackupImportResult, String> {
+    let backup = parse_backup(&json)?;
+    let mut warnings = Vec::new();
+    let (outcome, output_settings_applied) = {
+        let mut guard = engine.data.lock().expect("engine mutex poisoned");
+        let dirs = Project::project_dirs(&guard.project_dir);
+        let outcome = restore_backup(&backup, &mut guard.library, &dirs, &Project::projects_root());
+
+        let output_settings_applied = !guard.output_config.enabled;
+        if output_settings_applied {
+            let mut output = backup.settings.output.clone();
+            output.enabled = false;
+            guard.output_config = output.clone();
+            guard.output_dirty = true;
+            let path = AppSettings::default_path();
+            let mut settings = AppSettings::load_from(&path);
+            settings.output = output;
+            if let Err(err) = settings.save_to(&path) {
+                warnings.push(err);
+            }
+        }
+
+        match outcome.active.clone() {
+            Some((project, dir)) => {
+                guard.activate_project(project, dir.clone());
+                Project::remember_last_project(&dir);
+            }
+            None => guard.refresh_fixtures(),
+        }
+        (outcome, output_settings_applied)
+    };
+    warnings.extend(outcome.warnings);
+    Ok(BackupImportResult {
+        snapshot: engine.snapshot(),
+        projects_imported: outcome.projects_imported,
+        projects_unchanged: outcome.projects_unchanged,
+        fixtures_imported: outcome.fixtures_imported,
+        output_settings_applied,
+        warnings,
+    })
+}
+
+/// Opens the Beamline data folder (projects, fixtures, settings.json) in the
+/// file manager, so the JSON files can be inspected or edited by hand.
+#[tauri::command]
+pub fn open_data_dir() -> Result<String, String> {
+    let root = Project::data_root();
+    std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
+    tauri_plugin_opener::open_path(&root, None::<&str>).map_err(|e| e.to_string())?;
+    Ok(root.to_string_lossy().to_string())
 }

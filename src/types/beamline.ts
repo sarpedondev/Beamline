@@ -226,6 +226,24 @@ export interface ProjectSummary {
 
 export type ProjectTemplate = "default_rig" | "empty" | "duplicate";
 
+/** Result of writing an export file (project bundle or full backup). */
+export interface FileExportResult {
+  path: string;
+  projectCount: number;
+  fixtureCount: number;
+  warnings: string[];
+}
+
+export interface BackupImportResult {
+  snapshot: EngineSnapshot;
+  projectsImported: number;
+  projectsUnchanged: number;
+  fixturesImported: number;
+  /** False when the DMX output was running and its settings were left alone. */
+  outputSettingsApplied: boolean;
+  warnings: string[];
+}
+
 export interface LivePerformanceState {
   strobeFlash: boolean;
   blinderFlash: boolean;

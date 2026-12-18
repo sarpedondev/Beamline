@@ -18,6 +18,7 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 
 use super::fixture::{ChannelRole, FixtureProfile};
+use super::fsutil::write_atomic;
 use super::project::Project;
 
 /// Built-in fixture profiles (see `src-tauri/fixtures/README.md` for sources).
@@ -164,6 +165,25 @@ impl FixtureLibrary {
         out
     }
 
+    /// The user's own and customized profiles (everything that is not a
+    /// stock built-in), i.e. what has to travel along in a backup.
+    pub fn custom_profiles(&self) -> Vec<FixtureProfile> {
+        self.user.values().cloned().collect()
+    }
+
+    /// Whether the library already has a profile with this id.
+    pub fn contains(&self, id: &str) -> bool {
+        self.user.contains_key(id) || is_builtin(id)
+    }
+
+    /// The effective profile for `id` (user copy first, then built-in).
+    pub fn get(&self, id: &str) -> Option<FixtureProfile> {
+        self.user
+            .get(id)
+            .cloned()
+            .or_else(|| builtin_fixtures().into_iter().find(|b| b.id == id))
+    }
+
     /// Creates or updates a user profile. Saving a profile identical to its
     /// built-in counterpart removes the override instead.
     pub fn save(&mut self, profile: FixtureProfile) -> Result<(), String> {
@@ -171,7 +191,17 @@ impl FixtureLibrary {
         self.store(profile)
     }
 
+    /// Takes over a profile from a backup or project bundle, replacing the
+    /// library's version. Not re-validated: imported data is kept as-is
+    /// rather than dropped (same as `adopt_missing`).
+    pub fn import(&mut self, profile: FixtureProfile) -> Result<(), String> {
+        self.store(profile)
+    }
+
     fn store(&mut self, profile: FixtureProfile) -> Result<(), String> {
+        if profile.id.trim().is_empty() {
+            return Err("Profil-ID darf nicht leer sein.".to_string());
+        }
         if let Some(builtin) = builtin_fixtures().into_iter().find(|b| b.id == profile.id)
             && serde_json::to_value(&builtin).ok() == serde_json::to_value(&profile).ok()
         {
@@ -179,9 +209,8 @@ impl FixtureLibrary {
         }
 
         if let Some(dir) = &self.dir {
-            fs::create_dir_all(dir).map_err(|e| format!("Fixture-Bibliothek: {e}"))?;
             let json = serde_json::to_string_pretty(&profile).map_err(|e| e.to_string())?;
-            fs::write(profile_path(dir, &profile.id), json + "\n")
+            write_atomic(&profile_path(dir, &profile.id), (json + "\n").as_bytes())
                 .map_err(|e| format!("Fixture-Bibliothek: {e}"))?;
         }
         self.user.insert(profile.id.clone(), profile);

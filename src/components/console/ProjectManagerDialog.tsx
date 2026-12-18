@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import {
+  Archive,
+  ArchiveRestore,
   Check,
   ChevronDown,
   Copy,
   Download,
+  FolderCog,
   FolderOpen,
   Plus,
   RotateCcw,
@@ -34,6 +37,8 @@ export function ProjectManagerDialog({
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
+  const statusTimerRef = useRef<number | null>(null);
 
   const refreshProjects = useCallback(async () => {
     try {
@@ -53,10 +58,27 @@ export function ProjectManagerDialog({
     }
   }, [open, snapshot.project.meta.name, refreshProjects]);
 
-  const flashStatus = (msg: string) => {
+  useEffect(
+    () => () => {
+      if (statusTimerRef.current !== null) window.clearTimeout(statusTimerRef.current);
+    },
+    [],
+  );
+
+  /** Shows a success message; `durationMs: null` keeps it until the next message. */
+  const flashStatus = (msg: string, durationMs: number | null = 2400) => {
+    if (statusTimerRef.current !== null) {
+      window.clearTimeout(statusTimerRef.current);
+      statusTimerRef.current = null;
+    }
     setErrorMsg(null);
     setStatusMsg(msg);
-    window.setTimeout(() => setStatusMsg(null), 2400);
+    if (durationMs !== null) {
+      statusTimerRef.current = window.setTimeout(() => {
+        setStatusMsg(null);
+        statusTimerRef.current = null;
+      }, durationMs);
+    }
   };
 
   const handleRename = async (e: React.FormEvent) => {
@@ -127,24 +149,71 @@ export function ProjectManagerDialog({
 
   const handleExport = async () => {
     try {
-      const json = await api.exportProjectJson();
-      const slug =
-        snapshot.project.meta.name
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, "-")
-          .replace(/^-|-$/g, "") || "beamline-project";
-      const blob = new Blob([json], { type: "application/json" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${slug}.beamline.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      flashStatus(`Exportiert als ${slug}.beamline.json`);
+      const result = await api.exportProjectFile();
+      flashStatus(`Projekt exportiert: ${result.path}`, null);
     } catch (err) {
-      setErrorMsg(String(err));
+      setErrorMsg(`Export fehlgeschlagen: ${String(err)}`);
+    }
+  };
+
+  const handleExportBackup = async () => {
+    try {
+      const result = await api.exportBackup();
+      const summary = `${result.projectCount} Projekt(e), ${result.fixtureCount} eigene Fixture-Profil(e) und Einstellungen gesichert: ${result.path}`;
+      if (result.warnings.length > 0) {
+        setStatusMsg(null);
+        setErrorMsg(`${summary}\nAchtung: ${result.warnings.join(" · ")}`);
+      } else {
+        flashStatus(summary, null);
+      }
+    } catch (err) {
+      setErrorMsg(`Backup fehlgeschlagen: ${String(err)}`);
+    }
+  };
+
+  const handleImportBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    const ok = window.confirm(
+      "Backup importieren?\n\n" +
+        "• Projekte aus dem Backup werden hinzugefügt, vorhandene bleiben erhalten.\n" +
+        "• Fixture-Profile aus dem Backup ersetzen gleichnamige Profile auf diesem Rechner.\n" +
+        "• DMX-Ausgabe-Einstellungen werden übernommen (Ausgabe bleibt aus), außer die Ausgabe läuft gerade.\n" +
+        "• Nicht gespeicherte Änderungen am aktuellen Projekt gehen verloren.",
+    );
+    if (!ok) return;
+    try {
+      const text = await file.text();
+      const result = await api.importBackup(text);
+      onProjectChange(result.snapshot);
+      await refreshProjects();
+      const parts = [
+        `${result.projectsImported} Projekt(e) importiert`,
+        result.projectsUnchanged > 0 ? `${result.projectsUnchanged} schon vorhanden` : null,
+        `${result.fixturesImported} Fixture-Profil(e) übernommen`,
+      ].filter(Boolean);
+      const outputNote = result.outputSettingsApplied
+        ? "DMX-Ausgabe im Output-Tab prüfen und einschalten."
+        : "DMX-Ausgabe lief weiter, ihre Einstellungen wurden nicht verändert.";
+      const summary = `${parts.join(", ")}. Aktiv: „${result.snapshot.project.meta.name}“. ${outputNote}`;
+      if (result.warnings.length > 0) {
+        setStatusMsg(null);
+        setErrorMsg(`${summary}\nAchtung: ${result.warnings.join(" · ")}`);
+      } else {
+        flashStatus(summary, null);
+      }
+    } catch (err) {
+      setErrorMsg(`Backup-Import fehlgeschlagen: ${String(err)}`);
+    }
+  };
+
+  const handleOpenDataDir = async () => {
+    try {
+      const dir = await api.openDataDir();
+      flashStatus(`Datenordner: ${dir}`, null);
+    } catch (err) {
+      setErrorMsg(`Datenordner konnte nicht geöffnet werden: ${String(err)}`);
     }
   };
 
@@ -249,7 +318,12 @@ export function ProjectManagerDialog({
                   <Copy className="h-3 w-3" />
                   Duplizieren
                 </Button>
-                <Button size="xs" variant="secondary" onClick={handleExport}>
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  onClick={handleExport}
+                  title="Aktives Projekt als .beamline.json in den Downloads-Ordner exportieren"
+                >
                   <Download className="h-3 w-3" />
                   Export (.json)
                 </Button>
@@ -398,14 +472,57 @@ export function ProjectManagerDialog({
               </form>
             </section>
 
+            {/* Backup & Transfer */}
+            <section className="space-y-2 rounded-lg border border-zinc-800/80 bg-zinc-900/30 p-3">
+              <div className="space-y-0.5">
+                <span className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">
+                  Backup & Umzug
+                </span>
+                <p className="text-[11px] leading-snug text-zinc-500">
+                  Eine Datei mit allen Projekten, eigenen Fixture-Profilen und Ausgabe-Einstellungen,
+                  z. B. für einen anderen Laptop. Wird im Downloads-Ordner gespeichert.
+                </p>
+              </div>
+              <input
+                ref={backupInputRef}
+                type="file"
+                accept=".json,application/json"
+                className="hidden"
+                onChange={handleImportBackupFile}
+              />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button size="xs" variant="secondary" onClick={handleExportBackup}>
+                  <Archive className="h-3 w-3" />
+                  Komplett-Backup exportieren
+                </Button>
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => backupInputRef.current?.click()}
+                >
+                  <ArchiveRestore className="h-3 w-3" />
+                  Backup importieren
+                </Button>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  onClick={handleOpenDataDir}
+                  title="Ordner mit allen JSON-Dateien (Projekte, Fixtures, settings.json) öffnen"
+                >
+                  <FolderCog className="h-3 w-3" />
+                  Datenordner öffnen
+                </Button>
+              </div>
+            </section>
+
             {/* Feedback Banner */}
             {statusMsg && (
-              <div className="rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-300">
+              <div className="whitespace-pre-line wrap-anywhere rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-300">
                 {statusMsg}
               </div>
             )}
             {errorMsg && (
-              <div className="rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300">
+              <div className="whitespace-pre-line wrap-anywhere rounded-md border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-[11px] text-red-300">
                 {errorMsg}
               </div>
             )}

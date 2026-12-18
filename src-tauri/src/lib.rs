@@ -54,6 +54,10 @@ pub fn run() {
             commands::delete_project,
             commands::export_project_json,
             commands::import_project_json,
+            commands::export_project_file,
+            commands::export_backup,
+            commands::import_backup,
+            commands::open_data_dir,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

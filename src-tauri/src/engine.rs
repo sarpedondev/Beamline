@@ -12,6 +12,7 @@ use crate::model::fixture::{FixtureProfile, FixtureType};
 use crate::model::library::{FixtureLibrary, FixtureOrigin};
 use crate::model::patch::{PatchConflict, PatchEntry, validate_patch};
 use crate::model::project::Project;
+use crate::model::settings::AppSettings;
 use crate::model::state::{
     AbstractFixtureState, EffectKind, EffectLayer, FixtureOverride, LivePerformanceState,
 };
@@ -132,7 +133,9 @@ impl EngineHandle {
             active_phase_id: None,
             manual_pauses_effects: true,
             live_performance: LivePerformanceState::default(),
-            output_config: OutputConfig::default(),
+            // Output settings survive restarts (settings.json), so after a
+            // crash the rig comes back on its own.
+            output_config: AppSettings::load_from(&AppSettings::default_path()).output,
             output_dirty: true,
             last_output_error: None,
             beat: 0.0,
