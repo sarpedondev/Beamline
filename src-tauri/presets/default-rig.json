@@ -1,7 +1,7 @@
 {
   "effects": [
     {
-      "enabled": false,
+      "enabled": true,
       "id": "fx-circle",
       "kind": "panTiltCircle",
       "mix": 1.0,
@@ -65,26 +65,182 @@
       "targetGroups": []
     },
     {
-      "enabled": false,
+      "enabled": true,
       "id": "fx-laser-sweep",
       "kind": "tiltSweep",
       "mix": 1.0,
       "name": "Laser hoch/runter",
       "phaseSpreadDeg": 0.0,
       "priority": 12,
-      "size": 1.77,
+      "size": 15.0,
       "speedCyclesPerBeat": 0.25,
       "targetGroups": [
         "laser"
       ]
     }
   ],
+  "looks": {
+    "chinapar-1": {
+      "color": [
+        0.15,
+        0.39,
+        0.98
+      ],
+      "dimmer": 0.75,
+      "gobo": 0,
+      "panDeg": 0.0,
+      "shutterOpen": true,
+      "strobeHz": 0.0,
+      "tiltDeg": 0.0,
+      "zoom": 0.5
+    },
+    "chinapar-2": {
+      "color": [
+        0.15,
+        0.39,
+        0.98
+      ],
+      "dimmer": 0.75,
+      "gobo": 0,
+      "panDeg": 0.0,
+      "shutterOpen": true,
+      "strobeHz": 0.0,
+      "tiltDeg": 0.0,
+      "zoom": 0.5
+    },
+    "chinapar-3": {
+      "color": [
+        0.15,
+        0.39,
+        0.98
+      ],
+      "dimmer": 0.75,
+      "gobo": 0,
+      "panDeg": 0.0,
+      "shutterOpen": true,
+      "strobeHz": 0.0,
+      "tiltDeg": 0.0,
+      "zoom": 0.5
+    },
+    "chinapar-4": {
+      "color": [
+        0.15,
+        0.39,
+        0.98
+      ],
+      "dimmer": 0.75,
+      "gobo": 0,
+      "panDeg": 0.0,
+      "shutterOpen": true,
+      "strobeHz": 0.0,
+      "tiltDeg": 0.0,
+      "zoom": 0.5
+    },
+    "laser-1": {
+      "color": [
+        0.15,
+        0.39,
+        0.98
+      ],
+      "dimmer": 0.8,
+      "gobo": 60,
+      "panDeg": 0.0,
+      "shutterOpen": true,
+      "strobeHz": 0.0,
+      "tiltDeg": -3.1176,
+      "zoom": 1.0
+    },
+    "muvy-1": {
+      "color": [
+        0.15,
+        0.39,
+        0.98
+      ],
+      "dimmer": 0.85,
+      "gobo": 0,
+      "panDeg": 20.0,
+      "shutterOpen": true,
+      "strobeHz": 0.0,
+      "tiltDeg": -105.7,
+      "zoom": 0.5
+    },
+    "muvy-2": {
+      "color": [
+        0.15,
+        0.39,
+        0.98
+      ],
+      "dimmer": 0.85,
+      "gobo": 0,
+      "panDeg": -8.7,
+      "shutterOpen": true,
+      "strobeHz": 0.0,
+      "tiltDeg": -98.2,
+      "zoom": 0.5
+    },
+    "nanopar-1": {
+      "color": [
+        0.15,
+        0.39,
+        0.98
+      ],
+      "dimmer": 0.75,
+      "gobo": 0,
+      "panDeg": 0.0,
+      "shutterOpen": true,
+      "strobeHz": 0.0,
+      "tiltDeg": 0.0,
+      "zoom": 0.5
+    },
+    "nanopar-2": {
+      "color": [
+        0.15,
+        0.39,
+        0.98
+      ],
+      "dimmer": 0.75,
+      "gobo": 0,
+      "panDeg": 0.0,
+      "shutterOpen": true,
+      "strobeHz": 0.0,
+      "tiltDeg": 0.0,
+      "zoom": 0.5
+    },
+    "tmh6-1": {
+      "color": [
+        0.15,
+        0.39,
+        0.98
+      ],
+      "dimmer": 0.85,
+      "gobo": 0,
+      "panDeg": 0.0,
+      "shutterOpen": true,
+      "strobeHz": 0.0,
+      "tiltDeg": 35.0,
+      "zoom": 0.5
+    },
+    "tmh6-2": {
+      "color": [
+        0.15,
+        0.39,
+        0.98
+      ],
+      "dimmer": 0.85,
+      "gobo": 0,
+      "panDeg": 8.7,
+      "shutterOpen": true,
+      "strobeHz": 0.0,
+      "tiltDeg": 71.6,
+      "zoom": 0.5
+    }
+  },
   "meta": {
     "bpm": 124.0,
     "mib": {
       "enabled": true,
       "jumpThresholdDeg": 20.0,
-      "leadTimeSec": 0.15000000596046448
+      "leadTimeSec": 0.15
     },
     "name": "Party Rig",
     "schemaVersion": 1
@@ -109,9 +265,9 @@
         -1.8
       ],
       "rotation": [
-        155,
-        0,
-        0
+        155.0,
+        0.0,
+        0.0
       ],
       "tiltInvert": false,
       "tiltOffsetDeg": 0.0,
@@ -128,19 +284,19 @@
       "id": "muvy-1",
       "modeName": "11ch 16-bit (2019)",
       "name": "Muvy 1",
-      "panInvert": false,
-      "panOffsetDeg": 0.0,
+      "panInvert": true,
+      "panOffsetDeg": -90.0,
       "position": [
         2.4,
         4.2,
         -1.8
       ],
       "rotation": [
-        180,
-        0,
-        0
+        180.0,
+        0.0,
+        0.0
       ],
-      "tiltInvert": false,
+      "tiltInvert": true,
       "tiltOffsetDeg": 0.0,
       "universe": 1
     },
@@ -163,9 +319,9 @@
         -1.8
       ],
       "rotation": [
-        155,
-        0,
-        0
+        155.0,
+        0.0,
+        0.0
       ],
       "tiltInvert": false,
       "tiltOffsetDeg": 0.0,
@@ -190,9 +346,9 @@
         -1.8
       ],
       "rotation": [
-        155,
-        0,
-        0
+        155.0,
+        0.0,
+        0.0
       ],
       "tiltInvert": false,
       "tiltOffsetDeg": 0.0,
@@ -209,19 +365,19 @@
       "id": "muvy-2",
       "modeName": "11ch 16-bit (2019)",
       "name": "Muvy 2",
-      "panInvert": false,
-      "panOffsetDeg": 0.0,
+      "panInvert": true,
+      "panOffsetDeg": -90.0,
       "position": [
         -2.4,
         4.2,
         -1.8
       ],
       "rotation": [
-        180,
-        0,
-        0
+        180.0,
+        0.0,
+        0.0
       ],
-      "tiltInvert": false,
+      "tiltInvert": true,
       "tiltOffsetDeg": 0.0,
       "universe": 1
     },
@@ -244,9 +400,9 @@
         -1.8
       ],
       "rotation": [
-        155,
-        0,
-        0
+        155.0,
+        0.0,
+        0.0
       ],
       "tiltInvert": false,
       "tiltOffsetDeg": 0.0,
@@ -270,17 +426,17 @@
         -1.8
       ],
       "rotation": [
-        108,
-        0,
-        0
+        108.0,
+        0.0,
+        0.0
       ],
       "tiltInvert": false,
-      "tiltOffsetDeg": 0.0,
-      "universe": 1,
       "tiltLimitDmx": [
         86,
         116
-      ]
+      ],
+      "tiltOffsetDeg": 0.0,
+      "universe": 1
     },
     {
       "address": 141,
@@ -301,9 +457,9 @@
         -2.6
       ],
       "rotation": [
-        18,
-        0,
-        0
+        18.0,
+        0.0,
+        0.0
       ],
       "tiltInvert": false,
       "tiltOffsetDeg": 0.0,
@@ -320,17 +476,17 @@
       "id": "tmh6-1",
       "modeName": "13ch 16-bit",
       "name": "TMH-6 1",
-      "panInvert": false,
-      "panOffsetDeg": 0.0,
+      "panInvert": true,
+      "panOffsetDeg": -90.0,
       "position": [
         1.0,
         0.0,
         -2.6
       ],
       "rotation": [
-        0,
-        0,
-        0
+        0.0,
+        0.0,
+        0.0
       ],
       "tiltInvert": false,
       "tiltOffsetDeg": 0.0,
@@ -347,17 +503,17 @@
       "id": "tmh6-2",
       "modeName": "13ch 16-bit",
       "name": "TMH-6 2",
-      "panInvert": false,
-      "panOffsetDeg": 0.0,
+      "panInvert": true,
+      "panOffsetDeg": -90.0,
       "position": [
         -1.0,
         0.0,
         -2.6
       ],
       "rotation": [
-        0,
-        0,
-        0
+        0.0,
+        0.0,
+        0.0
       ],
       "tiltInvert": false,
       "tiltOffsetDeg": 0.0,
@@ -382,9 +538,9 @@
         -2.6
       ],
       "rotation": [
-        18,
-        0,
-        0
+        18.0,
+        0.0,
+        0.0
       ],
       "tiltInvert": false,
       "tiltOffsetDeg": 0.0,
@@ -411,7 +567,7 @@
   ],
   "stage": {
     "depthM": 8.0,
-    "hazeDensity": 0.44999998807907104,
+    "hazeDensity": 0.45,
     "heightM": 5.5,
     "widthM": 10.0
   }

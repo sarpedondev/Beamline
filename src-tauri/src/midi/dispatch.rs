@@ -368,6 +368,10 @@ mod tests {
         let mut engine = test_engine_data();
         let mappings = mpd218_preset();
         let mut d = Dispatcher::default();
+        // Independent of which effects the shipped rig starts with.
+        for fx in &mut engine.project.effects {
+            fx.enabled = false;
+        }
 
         // Effect toggle on press only, and it un-pauses manual mode.
         engine.manual_pauses_effects = true;
