@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   Check,
+  Eye,
+  EyeOff,
   OctagonX,
   Power,
   Radio,
@@ -30,6 +32,17 @@ import { MidiDialog } from "./components/console/MidiDialog";
 
 const EMPTY_UNIVERSE = new Uint8Array(512);
 
+/** Per-machine UI preference: is the 3D visualizer rendered? */
+const VISUALIZER_PREF_KEY = "beamline.visualizerEnabled";
+
+function readVisualizerPref(): boolean {
+  try {
+    return window.localStorage.getItem(VISUALIZER_PREF_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
 const DEFAULT_LIVE_PERF: LivePerformanceState = {
   strobeFlash: false,
   blinderFlash: false,
@@ -46,11 +59,22 @@ export function App() {
   const [monitorOpen, setMonitorOpen] = useState(true);
   const [monitorDmx, setMonitorDmx] = useState<Uint8Array>(EMPTY_UNIVERSE);
   const [savedNotice, setSavedNotice] = useState(false);
+  const [visualizerEnabled, setVisualizerEnabled] = useState(readVisualizerPref);
 
   // Shared mutable DMX universe map for zero-re-render 60fps Three.js consumption
   const dmxRef = useRef<Map<number, Uint8Array>>(new Map());
   const monitorOpenRef = useRef(monitorOpen);
   monitorOpenRef.current = monitorOpen;
+  const visualizerEnabledRef = useRef(visualizerEnabled);
+  visualizerEnabledRef.current = visualizerEnabled;
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(VISUALIZER_PREF_KEY, String(visualizerEnabled));
+    } catch {
+      // Preference just isn't remembered.
+    }
+  }, [visualizerEnabled]);
 
   const snapshotRef = useRef<EngineSnapshot | null>(snapshot);
   snapshotRef.current = snapshot;
@@ -132,17 +156,22 @@ export function App() {
   useEffect(() => {
     let active = true;
     let inFlight = false;
-    let monitorTick = 0;
+    let tick = 0;
 
     const timer = window.setInterval(async () => {
       if (!active || inFlight) return;
+      const wantVisualizer = visualizerEnabledRef.current;
+      // Nobody looks at the frames: skip the IPC round trip entirely.
+      if (!wantVisualizer && !monitorOpenRef.current) return;
+      tick++;
+      // The monitor alone only needs every second frame (~16 Hz).
+      if (!wantVisualizer && tick % 2 !== 0) return;
       inFlight = true;
       try {
         const frame = await api.getDmxFrame();
         if (!active) return;
         dmxRef.current = frame;
-        monitorTick++;
-        if (monitorOpenRef.current && monitorTick % 2 === 0) {
+        if (monitorOpenRef.current && tick % 2 === 0) {
           const u1 = frame.get(1);
           if (u1) setMonitorDmx(new Uint8Array(u1));
         }
@@ -490,18 +519,35 @@ export function App() {
         {/* Left / Center: 3D Stage Visualizer + Performance Bar + Live DMX Monitor */}
         <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
           <div className="min-h-0 flex-1">
-            <StageVisualizer
-              fixtures={snapshot.project.fixtures}
-              patch={snapshot.project.patch}
-              stage={snapshot.project.stage}
-              selectedPatchId={selectedPatchId}
-              onSelectPatch={handleSelectPatch}
-              onTransformPatch={(entry) => api.upsertPatchEntry(entry).then(setSnapshot)}
-              onUpdateStage={(stage) => api.setStageConfig(stage).then(setSnapshot)}
-              dmxRef={dmxRef}
-              blackout={snapshot.blackout || snapshot.megaBlackout}
-              fps={snapshot.fps}
-            />
+            {visualizerEnabled ? (
+              <StageVisualizer
+                fixtures={snapshot.project.fixtures}
+                patch={snapshot.project.patch}
+                stage={snapshot.project.stage}
+                selectedPatchId={selectedPatchId}
+                onSelectPatch={handleSelectPatch}
+                onTransformPatch={(entry) => api.upsertPatchEntry(entry).then(setSnapshot)}
+                onUpdateStage={(stage) => api.setStageConfig(stage).then(setSnapshot)}
+                dmxRef={dmxRef}
+                blackout={snapshot.blackout || snapshot.megaBlackout}
+                fps={snapshot.fps}
+                onDisable={() => setVisualizerEnabled(false)}
+              />
+            ) : (
+              <div className="flex h-full w-full flex-col items-center justify-center gap-3 bg-[#070709] p-6 text-center">
+                <EyeOff className="h-6 w-6 text-zinc-600" />
+                <div className="space-y-1">
+                  <p className="text-sm font-medium text-zinc-300">3D-Visualizer ist aus</p>
+                  <p className="text-xs text-zinc-500">
+                    Spart GPU und CPU. DMX-Ausgabe, Effekte und MIDI laufen normal weiter.
+                  </p>
+                </div>
+                <Button size="sm" variant="secondary" onClick={() => setVisualizerEnabled(true)}>
+                  <Eye className="h-3.5 w-3.5" />
+                  3D einschalten
+                </Button>
+              </div>
+            )}
           </div>
 
           <PerformanceBar

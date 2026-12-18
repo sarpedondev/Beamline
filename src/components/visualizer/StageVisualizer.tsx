@@ -6,6 +6,7 @@ import {
   ArrowDownToLine,
   ArrowUpToLine,
   Box,
+  EyeOff,
   Magnet,
   MousePointer2,
   Move,
@@ -27,6 +28,8 @@ interface StageVisualizerProps {
   dmxRef: React.MutableRefObject<Map<number, Uint8Array>>;
   blackout: boolean;
   fps: number;
+  /** Turns the 3D view off (unmounts it) to save GPU/CPU. */
+  onDisable?: () => void;
 }
 
 interface FixtureRig {
@@ -583,6 +586,7 @@ export function StageVisualizer({
   dmxRef,
   blackout,
   fps,
+  onDisable,
 }: StageVisualizerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const rigsRef = useRef<Map<string, FixtureRig>>(new Map());
@@ -1050,8 +1054,16 @@ export function StageVisualizer({
       disposeGroup(stageGroup);
       stageGroupRef.current = null;
       controls.dispose();
-      renderer.dispose();
+      // Free GPU memory of every fixture rig (geometries/materials are per rig).
+      const rigGroup = new THREE.Group();
+      for (const rig of rigsRef.current.values()) {
+        rigGroup.add(rig.root);
+      }
+      disposeGroup(rigGroup);
       rigsRef.current.clear();
+      renderer.dispose();
+      // Release the WebGL context right away so toggling the view off really frees the GPU.
+      renderer.forceContextLoss();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
@@ -1101,6 +1113,18 @@ export function StageVisualizer({
 
       {/* Top-Right Camera Presets */}
       <div className="absolute right-3 top-3 flex items-center gap-1 rounded-md bg-zinc-950/75 p-0.5 border border-zinc-800/80 backdrop-blur-xs">
+        {onDisable && (
+          <Button
+            size="xs"
+            variant="ghost"
+            className="text-[10px]"
+            onClick={onDisable}
+            title="3D-Ansicht ausschalten (spart GPU/CPU, DMX läuft weiter)"
+          >
+            <EyeOff className="h-3 w-3" />
+            3D aus
+          </Button>
+        )}
         {(["foh", "stage", "side", "top"] as CameraPreset[]).map((preset) => (
           <Button
             key={preset}
