@@ -621,9 +621,17 @@ fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
     }
 }
 
+/// Whether a fixture hangs upside down, from its patch rotation (degrees,
+/// Three.js XYZ Euler order like the visualizer): its "up" axis points down.
+pub fn is_hanging_mount(rotation: [f32; 3]) -> bool {
+    let [x, y, z] = rotation.map(f32::to_radians);
+    let up_y = z.cos() * x.cos() - z.sin() * y.sin() * x.sin();
+    up_y < 0.0
+}
+
 /// Initial "look" after loading a project, chosen by fixture type so it works
-/// for any profile. Moving heads alternate between two colors and mirror
-/// their pan so a rig is immediately readable in the visualizer.
+/// for any profile. Moving heads alternate between two colors and fan their
+/// pan; tilt aims forward at the audience for hanging and standing heads.
 pub fn default_base_states(project: &Project) -> HashMap<String, AbstractFixtureState> {
     let mut base_states = HashMap::new();
     let mut moving_head_idx = 0usize;
@@ -649,7 +657,7 @@ pub fn default_base_states(project: &Project) -> HashMap<String, AbstractFixture
                 AbstractFixtureState {
                     dimmer: 0.85,
                     pan_deg: if even { 16.0 } else { -16.0 },
-                    tilt_deg: -34.0,
+                    tilt_deg: if is_hanging_mount(p.rotation) { -34.0 } else { 34.0 },
                     color: if even { [0.15, 0.78, 1.0] } else { [1.0, 0.72, 0.2] },
                     ..base
                 }
@@ -868,6 +876,19 @@ mod tests {
         });
         let frame = evaluate_frame(&mut data, 0.023)[&1];
         assert_ne!(&frame[0..3], &[255, 255, 255]);
+    }
+
+    #[test]
+    fn mounting_decides_forward_tilt() {
+        assert!(is_hanging_mount([180.0, 0.0, 0.0]));
+        assert!(!is_hanging_mount([0.0, 0.0, 0.0]));
+        assert!(!is_hanging_mount([18.0, 0.0, 0.0]));
+        assert!(is_hanging_mount([155.0, 0.0, -10.0]));
+
+        let project = Project::default_mvp();
+        let looks = default_base_states(&project);
+        assert!(looks["muvy-1"].tilt_deg < 0.0, "hanging Muvy tilts forward with negative tilt");
+        assert!(looks["tmh6-1"].tilt_deg > 0.0, "standing TMH tilts forward with positive tilt");
     }
 
     #[test]

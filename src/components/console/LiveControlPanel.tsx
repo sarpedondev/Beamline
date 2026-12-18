@@ -7,7 +7,12 @@ import type {
   StageConfig,
 } from "../../types/beamline";
 import { findMode } from "../../lib/dmxDecoder";
-import { COLOR_PALETTES, collectFixtureGroups, formatGroupLabel } from "../../lib/groups";
+import {
+  COLOR_PALETTES,
+  collectFixtureGroups,
+  formatGroupLabel,
+  isHangingMount,
+} from "../../lib/groups";
 import { Button } from "../ui/button";
 import { Slider } from "../ui/slider";
 import { Switch } from "../ui/switch";
@@ -307,14 +312,26 @@ export function LiveControlPanel({
       {!isGroupMode &&
         (profile.fixtureType === "movingHead" || profile.fixtureType === "laser") && (
           <div className="rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3">
-            <PanTiltPad
-              panDeg={state.panDeg}
-              tiltDeg={state.tiltDeg}
-              panRangeDeg={profile.physical.panRangeDeg}
-              tiltRangeDeg={profile.physical.tiltRangeDeg}
-              homeTiltDeg={profile.fixtureType === "laser" ? 0 : -35}
-              onChange={(panDeg, tiltDeg) => updateSingle({ panDeg, tiltDeg })}
-            />
+            {(() => {
+              // A hanging head is a standing one turned upside down, so both
+              // axes run the other way. Mirror the pad for it, so "right" and
+              // "up" move every moving head the same way regardless of mounting.
+              const flip =
+                profile.fixtureType === "movingHead" && isHangingMount(selected.rotation);
+              const sign = flip ? -1 : 1;
+              return (
+                <PanTiltPad
+                  panDeg={sign * state.panDeg}
+                  tiltDeg={sign * state.tiltDeg}
+                  panRangeDeg={profile.physical.panRangeDeg}
+                  tiltRangeDeg={profile.physical.tiltRangeDeg}
+                  homeTiltDeg={profile.fixtureType === "laser" ? 0 : 35}
+                  onChange={(panDeg, tiltDeg) =>
+                    updateSingle({ panDeg: sign * panDeg, tiltDeg: sign * tiltDeg })
+                  }
+                />
+              );
+            })()}
           </div>
         )}
 

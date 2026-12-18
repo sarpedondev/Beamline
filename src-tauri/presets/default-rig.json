@@ -114,7 +114,7 @@
       "id": "muvy-1",
       "modeName": "11ch 16-bit (2019)",
       "name": "Muvy 1",
-      "panInvert": true,
+      "panInvert": false,
       "panOffsetDeg": 0.0,
       "position": [
         2.4,
@@ -302,7 +302,7 @@
       "id": "tmh6-1",
       "modeName": "13ch 16-bit",
       "name": "TMH-6 1",
-      "panInvert": true,
+      "panInvert": false,
       "panOffsetDeg": 0.0,
       "position": [
         1.0,

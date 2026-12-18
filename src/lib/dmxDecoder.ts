@@ -74,15 +74,18 @@ export function decodeFixtureFromDmx(
       case "pan": {
         const norm = readChannelNorm(dmx, coarseIdx, fineIdx);
         const half = Math.max(profile.physical.panRangeDeg * 0.5, 1);
-        const deg = (norm * 2 - 1) * half;
-        result.panDeg = deg - patch.panOffsetDeg;
+        // Undo the patch calibration (offset, then invert) exactly like the
+        // engine's decoder: the visualizer shows the commanded direction, and a
+        // correctly calibrated real head does the same.
+        const deg = (norm * 2 - 1) * half - patch.panOffsetDeg;
+        result.panDeg = patch.panInvert ? -deg : deg;
         break;
       }
       case "tilt": {
         const norm = readChannelNorm(dmx, coarseIdx, fineIdx);
         const half = Math.max(profile.physical.tiltRangeDeg * 0.5, 1);
-        const deg = (norm * 2 - 1) * half;
-        result.tiltDeg = deg - patch.tiltOffsetDeg;
+        const deg = (norm * 2 - 1) * half - patch.tiltOffsetDeg;
+        result.tiltDeg = patch.tiltInvert ? -deg : deg;
         break;
       }
       case "dimmer": {

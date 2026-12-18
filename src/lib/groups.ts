@@ -78,3 +78,14 @@ export const COLOR_PALETTES: ColorPalette[] = [
   { key: "7", name: "Acid Lime", hex: "#4ade80", rgb: [0.22, 1.0, 0.35] },
   { key: "8", name: "Pure White", hex: "#f8fafc", rgb: [1.0, 1.0, 1.0] },
 ];
+
+/**
+ * Whether a fixture hangs upside down (truss) rather than standing, from its
+ * patch rotation (degrees, Three.js XYZ Euler order): true when the fixture's
+ * "up" axis points downwards.
+ */
+export function isHangingMount(rotation: [number, number, number]): boolean {
+  const [x, y, z] = rotation.map((deg) => (deg * Math.PI) / 180);
+  const upY = Math.cos(z) * Math.cos(x) - Math.sin(z) * Math.sin(y) * Math.sin(x);
+  return upY < 0;
+}

@@ -505,7 +505,9 @@ export function PatchPanel({
                 </label>
               </div>
               <p className="text-[10px] leading-relaxed text-zinc-500">
-                Richtet die reale Lampe bei P/T = 0° gerade aus (z. B. ±90°, wenn Tilt quer steht).
+                Invert und Offset gleichen nur die echte Lampe ab, die 3D-Ansicht bleibt gleich. So
+                einstellen, dass die echte Lampe genau das macht, was die 3D-Ansicht zeigt: falsche
+                Richtung → Invert, falscher Ausgangspunkt → Offset (z. B. ±90° / 180°).
               </p>
             </div>
           )}
