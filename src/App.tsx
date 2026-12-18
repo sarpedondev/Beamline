@@ -10,6 +10,7 @@ import {
   Sparkles,
   Wrench,
 } from "lucide-react";
+import { listen } from "@tauri-apps/api/event";
 import type { EngineSnapshot, LivePerformanceState } from "./types/beamline";
 import { api } from "./lib/tauri";
 import { COLOR_PALETTES } from "./lib/groups";
@@ -25,6 +26,7 @@ import { DmxMonitor } from "./components/console/DmxMonitor";
 import { PerformanceBar } from "./components/console/PerformanceBar";
 import { UpdateButton } from "./components/console/UpdateButton";
 import { ProjectManagerDialog } from "./components/console/ProjectManagerDialog";
+import { MidiDialog } from "./components/console/MidiDialog";
 
 const EMPTY_UNIVERSE = new Uint8Array(512);
 
@@ -77,6 +79,52 @@ export function App() {
       .catch(console.error);
     return () => {
       mounted = false;
+    };
+  }, []);
+
+  // The MIDI controller changes the engine behind the UI's back; reload the
+  // snapshot then, at most every 80 ms so a turning knob stays smooth.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | null = null;
+    let timer: number | null = null;
+    let inFlight = false;
+    let again = false;
+
+    const refresh = async () => {
+      timer = null;
+      if (inFlight) {
+        again = true;
+        return;
+      }
+      inFlight = true;
+      try {
+        const snap = await api.getEngineSnapshot();
+        if (!disposed) setSnapshot(snap);
+      } catch (err) {
+        console.error(err);
+      } finally {
+        inFlight = false;
+        if (again && !disposed) {
+          again = false;
+          timer = window.setTimeout(refresh, 80);
+        }
+      }
+    };
+
+    listen("engine-changed", () => {
+      if (timer === null && !disposed) timer = window.setTimeout(refresh, 80);
+    })
+      .then((un) => {
+        if (disposed) un();
+        else unlisten = un;
+      })
+      .catch(console.error);
+
+    return () => {
+      disposed = true;
+      unlisten?.();
+      if (timer !== null) window.clearTimeout(timer);
     };
   }, []);
 
@@ -324,6 +372,8 @@ export function App() {
             )}
             <span className="hidden md:inline">{savedNotice ? "Gespeichert" : "Speichern"}</span>
           </Button>
+
+          <MidiDialog snapshot={snapshot} />
 
           <UpdateButton />
         </div>

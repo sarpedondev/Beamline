@@ -90,6 +90,10 @@ pub enum EffectKind {
     PanTiltCircle,
     /// Relative figure-eight (Lissajous) pan/tilt movement
     PanTiltFigure8,
+    /// Up/down sweep (tilt only) around the base position
+    TiltSweep,
+    /// Left/right sweep (pan only) around the base position
+    PanSweep,
     /// Sinusoidal dimmer pulse modulated over current intensity
     DimmerPulse,
     /// Smooth HSV rainbow color cycle
@@ -102,22 +106,36 @@ pub enum EffectKind {
 #[serde(rename_all = "camelCase")]
 pub struct EffectLayer {
     pub id: String,
+    #[serde(default)]
     pub name: String,
     pub kind: EffectKind,
+    #[serde(default)]
     pub enabled: bool,
     /// Target group filter (empty = all fixtures)
     #[serde(default)]
     pub target_groups: Vec<String>,
     /// Cycles per beat (e.g. 0.25 = 1 cycle per 4-beat bar)
+    #[serde(default = "default_effect_speed")]
     pub speed_cycles_per_beat: f32,
     /// Effect amplitude (degrees for Pan/Tilt, depth 0..1 for Dimmer, Hz for Strobe)
     pub size: f32,
     /// Blend strength 0.0..=1.0
+    #[serde(default = "default_effect_mix")]
     pub mix: f32,
     /// Phase spread across fixtures in degrees (0..360)
+    #[serde(default)]
     pub phase_spread_deg: f32,
     /// Priority order (higher applies later)
+    #[serde(default)]
     pub priority: i32,
+}
+
+fn default_effect_speed() -> f32 {
+    0.25
+}
+
+fn default_effect_mix() -> f32 {
+    1.0
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

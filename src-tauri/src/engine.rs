@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::dmx::codec::encode_fixture_to_dmx_with_options;
+use crate::dmx::codec::{encode_fixture_to_dmx_with_options, tilt_limit_center_deg};
 use crate::dmx::output::{DmxOutput, NullOutput, OutputConfig, create_output};
 use crate::model::fixture::{FixtureProfile, FixtureType};
 use crate::model::library::{FixtureLibrary, FixtureOrigin};
@@ -63,6 +63,16 @@ fn default_test_universe() -> u16 {
     1
 }
 
+/// Attributes to set on every fixture of some groups (None = leave as is).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct GroupUpdate {
+    pub color: Option<[f32; 3]>,
+    pub dimmer: Option<f32>,
+    pub shutter_open: Option<bool>,
+    pub strobe_hz: Option<f32>,
+    pub gobo: Option<u8>,
+}
+
 pub struct EngineData {
     pub project: Project,
     pub project_dir: PathBuf,
@@ -107,6 +117,39 @@ impl EngineData {
         self.active_phase_id = None;
         self.project = project;
         self.project_dir = project_dir;
+    }
+
+    /// Writes `update` into the start look of every fixture in `target_groups`
+    /// (empty = all fixtures). Used by the UI palettes and MIDI.
+    pub fn apply_group_state(&mut self, target_groups: &[String], update: GroupUpdate) {
+        let target_ids: Vec<String> = self
+            .project
+            .patch
+            .iter()
+            .filter(|p| {
+                target_groups.is_empty() || target_groups.iter().any(|g| p.groups.contains(g))
+            })
+            .map(|p| p.id.clone())
+            .collect();
+
+        for id in target_ids {
+            let state = self.base_states.entry(id).or_default();
+            if let Some(c) = update.color {
+                state.color = [c[0].clamp(0.0, 1.0), c[1].clamp(0.0, 1.0), c[2].clamp(0.0, 1.0)];
+            }
+            if let Some(d) = update.dimmer {
+                state.dimmer = d.clamp(0.0, 1.0);
+            }
+            if let Some(open) = update.shutter_open {
+                state.shutter_open = open;
+            }
+            if let Some(hz) = update.strobe_hz {
+                state.strobe_hz = hz.max(0.0);
+            }
+            if let Some(g) = update.gobo {
+                state.gobo = g;
+            }
+        }
     }
 
     /// Copies the current start looks into the project so they are saved
@@ -566,6 +609,12 @@ fn apply_effect(state: &mut AbstractFixtureState, fx: &EffectLayer, beat: f64, n
             state.pan_deg += phase_rad.sin() * fx.size * mix;
             state.tilt_deg += (phase_rad * 2.0).sin() * (fx.size * 0.45) * mix;
         }
+        EffectKind::TiltSweep => {
+            state.tilt_deg += phase_rad.sin() * fx.size * mix;
+        }
+        EffectKind::PanSweep => {
+            state.pan_deg += phase_rad.sin() * fx.size * mix;
+        }
         EffectKind::DimmerPulse => {
             let wave = 0.5 + 0.5 * phase_rad.sin(); // 0..1
             let depth = fx.size.clamp(0.0, 1.0) * mix;
@@ -604,7 +653,7 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
-fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
+pub(crate) fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
     let h6 = h * 6.0;
     let i = h6.floor() as i32;
     let f = h6 - i as f32;
@@ -618,6 +667,33 @@ fn hsv_to_rgb(h: f32, s: f32, v: f32) -> [f32; 3] {
         3 => [p, q, v],
         4 => [t, p, v],
         _ => [v, p, q],
+    }
+}
+
+/// Engine state for unit tests: the default rig with its default look.
+#[cfg(test)]
+pub fn test_engine_data() -> EngineData {
+    let project = Project::default_mvp();
+    let base_states = default_base_states(&project);
+    EngineData {
+        project,
+        project_dir: PathBuf::from("."),
+        base_states,
+        overrides: HashMap::new(),
+        blackout: false,
+        mega_blackout: false,
+        grand_master: 1.0,
+        active_phase_id: None,
+        manual_pauses_effects: true,
+        live_performance: LivePerformanceState::default(),
+        output_config: OutputConfig::default(),
+        output_dirty: false,
+        last_output_error: None,
+        beat: 0.0,
+        fps: 44.0,
+        library: FixtureLibrary::in_memory(),
+        dmx_test: None,
+        mib_trackers: HashMap::new(),
     }
 }
 
@@ -636,11 +712,8 @@ pub fn default_base_states(project: &Project) -> HashMap<String, AbstractFixture
     let mut base_states = HashMap::new();
     let mut moving_head_idx = 0usize;
     for p in &project.patch {
-        let fixture_type = project
-            .fixtures
-            .iter()
-            .find(|f| f.id == p.fixture_id)
-            .map(|f| f.fixture_type);
+        let profile = project.fixtures.iter().find(|f| f.id == p.fixture_id);
+        let fixture_type = profile.map(|f| f.fixture_type);
         let base = AbstractFixtureState {
             shutter_open: true,
             strobe_hz: 0.0,
@@ -665,7 +738,11 @@ pub fn default_base_states(project: &Project) -> HashMap<String, AbstractFixture
             Some(FixtureType::Laser) => AbstractFixtureState {
                 dimmer: 0.8,
                 color: [0.0, 1.0, 0.3],
-                zoom: 0.75,
+                zoom: 1.0,
+                // Middle of the allowed tilt window (laser above the crowd).
+                tilt_deg: profile
+                    .and_then(|f| tilt_limit_center_deg(p, f))
+                    .unwrap_or(0.0),
                 // Static pattern 60 = straight line (picked on the real EL-230RGB MK2).
                 gobo: 60,
                 ..base
@@ -789,6 +866,50 @@ mod tests {
         data.live_performance.laser_kill = true;
         let frames_killed = evaluate_frame(&mut data, 0.023);
         assert_eq!(frames_killed[&1][50], 0);
+    }
+
+    #[test]
+    fn laser_sweep_stays_inside_the_tilt_window() {
+        let mut data = test_engine_data();
+        let laser = data.project.patch.iter().find(|p| p.id == "laser-1").unwrap().clone();
+        assert_eq!(laser.tilt_limit_dmx, Some([86, 116]));
+        let tilt_idx = usize::from(laser.address) - 1 + 3;
+        let speed_idx = usize::from(laser.address) - 1 + 4;
+        let zoom_idx = usize::from(laser.address) - 1 + 6;
+
+        // Default look sits in the middle of the window.
+        let frame = evaluate_frame(&mut data, 0.023)[&1];
+        assert!((100..=102).contains(&frame[tilt_idx]), "got {}", frame[tilt_idx]);
+        assert_eq!(frame[speed_idx], 0);
+        assert_eq!(frame[zoom_idx], 0);
+
+        // The up/down effect covers the window but never leaves it.
+        data.manual_pauses_effects = false;
+        for fx in &mut data.project.effects {
+            fx.enabled = fx.id == "fx-laser-sweep";
+        }
+        let (mut lo, mut hi) = (255u8, 0u8);
+        for _ in 0..800 {
+            data.beat += 0.01; // advanced by the engine thread in the app
+            let v = evaluate_frame(&mut data, 0.01)[&1][tilt_idx];
+            lo = lo.min(v);
+            hi = hi.max(v);
+        }
+        assert!(lo >= 86 && hi <= 116, "left the window: {lo}..{hi}");
+        assert!(lo <= 88 && hi >= 114, "should use the window: {lo}..{hi}");
+
+        // Even a base position far outside is clamped to the window edges.
+        for (tilt, edge) in [(-15.0, 86u8), (15.0, 116u8)] {
+            data.base_states.get_mut("laser-1").unwrap().tilt_deg = tilt;
+            for fx in &mut data.project.effects {
+                fx.enabled = false;
+            }
+            let mut v = 0;
+            for _ in 0..50 {
+                v = evaluate_frame(&mut data, 0.02)[&1][tilt_idx];
+            }
+            assert_eq!(v, edge);
+        }
     }
 
     #[test]

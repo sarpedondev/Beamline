@@ -45,6 +45,7 @@ pub struct ProjectMeta {
 pub struct ShowPhase {
     pub id: String,
     pub name: String,
+    #[serde(default)]
     pub effect_ids: Vec<String>,
 }
 

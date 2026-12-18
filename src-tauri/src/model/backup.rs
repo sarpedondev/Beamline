@@ -12,6 +12,7 @@ use super::fsutil::write_atomic;
 use super::library::FixtureLibrary;
 use super::project::{Project, same_path};
 use super::settings::AppSettings;
+use crate::midi::config::MidiConfig;
 
 pub const BACKUP_FORMAT: &str = "beamline-backup";
 pub const BACKUP_SCHEMA_VERSION: u32 = 1;
@@ -29,6 +30,9 @@ pub struct Backup {
     /// Customized and user-made fixture profiles (stock built-ins ship with the app).
     pub fixtures: Vec<FixtureProfile>,
     pub projects: Vec<BackupProject>,
+    /// MIDI controller mapping (`midi.json`); missing in older backups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub midi: Option<MidiConfig>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -123,6 +127,7 @@ pub fn build_backup(source: &BackupSource, project_dirs: &[PathBuf]) -> (Backup,
         settings: source.settings.clone(),
         fixtures,
         projects,
+        midi: None,
     };
     (backup, warnings)
 }

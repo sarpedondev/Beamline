@@ -74,6 +74,8 @@ export interface ChannelSpec {
   segment: number;
   defaultValue: number;
   inverted?: boolean;
+  /** Always send this DMX value, whatever the state (e.g. laser scan speed). */
+  fixedValue?: number;
   colorWheelSlots?: ColorWheelSlot[];
   shutterRange?: ShutterRange;
   dimmerStrobe?: DimmerStrobeSpec;
@@ -111,6 +113,10 @@ export interface PatchEntry {
   tiltInvert: boolean;
   panOffsetDeg: number;
   tiltOffsetDeg: number;
+  /** Hard DMX window [min, max] of the pan channel; missing = no limit. */
+  panLimitDmx?: [number, number] | null;
+  /** Hard DMX window [min, max] of the tilt channel; missing = no limit. */
+  tiltLimitDmx?: [number, number] | null;
   groups: string[];
 }
 
@@ -144,6 +150,8 @@ export interface FixtureOverride {
 export type EffectKind =
   | "panTiltCircle"
   | "panTiltFigure8"
+  | "tiltSweep"
+  | "panSweep"
   | "dimmerPulse"
   | "colorRainbow"
   | "strobe";
@@ -282,4 +290,71 @@ export interface EngineSnapshot {
   beat: number;
   fps: number;
   fixtureOrigins: Record<string, FixtureOrigin>;
+}
+
+// ---- MIDI controller (midi.json) ----
+
+/** What the controller sends; channel 1–16, null = any channel. */
+export interface MidiTrigger {
+  type: "note" | "cc";
+  channel: number | null;
+  number: number;
+}
+
+export type MidiAction =
+  | { type: "effectToggle"; effectId: string }
+  | { type: "effectHold"; effectId: string }
+  | { type: "showPhase"; phaseId: string }
+  | { type: "stopEffects" }
+  | { type: "color"; rgb: [number, number, number]; groups: string[] }
+  | { type: "blackout" }
+  | { type: "megaBlackout" }
+  | { type: "laserKill" }
+  | { type: "freeze" }
+  | { type: "strobeFlash" }
+  | { type: "blinderFlash" }
+  | { type: "whiteFlash" }
+  | { type: "tapTempo" }
+  | { type: "grandMaster" }
+  | { type: "bpm"; min: number; max: number }
+  | { type: "effectSpeed"; effectId: string; min: number; max: number }
+  | { type: "effectSize"; effectId: string; min: number; max: number | null }
+  | { type: "effectMix"; effectId: string }
+  | { type: "groupDimmer"; groups: string[] }
+  | { type: "hue"; groups: string[] };
+
+export type MidiActionType = MidiAction["type"];
+
+export interface MidiMapping {
+  id: string;
+  name: string;
+  trigger: MidiTrigger;
+  action: MidiAction;
+}
+
+export interface MidiConfig {
+  schemaVersion: number;
+  enabled: boolean;
+  /** Part of the input port name (case-insensitive); empty = first input. */
+  port: string;
+  mappings: MidiMapping[];
+}
+
+export interface MidiMessage {
+  kind: "note" | "cc";
+  channel: number;
+  number: number;
+  value: number;
+}
+
+export interface MidiStatus {
+  connectedPort: string | null;
+  availablePorts: string[];
+  error: string | null;
+  lastMessage: MidiMessage | null;
+}
+
+export interface MidiState {
+  config: MidiConfig;
+  status: MidiStatus;
 }

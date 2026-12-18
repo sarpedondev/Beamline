@@ -152,6 +152,10 @@ pub struct ChannelSpec {
     /// If true, DMX 0 maps to 100% / max physical value and DMX 255 to 0% / min (e.g. Laserworld Zoom/Size)
     #[serde(default, skip_serializing_if = "is_false")]
     pub inverted: bool,
+    /// Always send this DMX value, whatever the fixture state says (e.g. a
+    /// laser's scan speed or zoom pinned to one setting).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fixed_value: Option<u8>,
     /// Optional color wheel slots when role == ColorWheel
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub color_wheel_slots: Vec<ColorWheelSlot>,

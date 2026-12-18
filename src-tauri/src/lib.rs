@@ -1,13 +1,21 @@
 pub mod commands;
 pub mod dmx;
 pub mod engine;
+pub mod midi;
 pub mod model;
 
+use std::sync::Arc;
+
+use tauri::Manager;
+
 use engine::EngineHandle;
+use midi::config::MidiConfig;
+use midi::service::MidiHandle;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let engine = EngineHandle::start();
+    let midi = MidiHandle::new(MidiConfig::load_from(&MidiConfig::default_path()));
 
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -16,9 +24,13 @@ pub fn run() {
             #[cfg(desktop)]
             app.handle()
                 .plugin(tauri_plugin_updater::Builder::new().build())?;
+            let engine_data = Arc::clone(&app.state::<EngineHandle>().data);
+            app.state::<MidiHandle>()
+                .start(app.handle().clone(), engine_data);
             Ok(())
         })
         .manage(engine)
+        .manage(midi)
         .invoke_handler(tauri::generate_handler![
             commands::get_engine_snapshot,
             commands::get_dmx_frame,
@@ -60,6 +72,9 @@ pub fn run() {
             commands::export_backup,
             commands::import_backup,
             commands::open_data_dir,
+            commands::get_midi_state,
+            commands::set_midi_config,
+            commands::reset_midi_preset,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

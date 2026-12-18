@@ -63,6 +63,20 @@
       "size": 10.0,
       "speedCyclesPerBeat": 1.0,
       "targetGroups": []
+    },
+    {
+      "enabled": false,
+      "id": "fx-laser-sweep",
+      "kind": "tiltSweep",
+      "mix": 1.0,
+      "name": "Laser hoch/runter",
+      "phaseSpreadDeg": 0.0,
+      "priority": 12,
+      "size": 1.77,
+      "speedCyclesPerBeat": 0.25,
+      "targetGroups": [
+        "laser"
+      ]
     }
   ],
   "meta": {
@@ -262,7 +276,11 @@
       ],
       "tiltInvert": false,
       "tiltOffsetDeg": 0.0,
-      "universe": 1
+      "universe": 1,
+      "tiltLimitDmx": [
+        86,
+        116
+      ]
     },
     {
       "address": 141,

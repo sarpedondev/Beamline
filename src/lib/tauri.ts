@@ -10,6 +10,8 @@ import type {
   FixtureProfile,
   LivePerformanceState,
   MibConfig,
+  MidiConfig,
+  MidiState,
   OutputConfig,
   PatchEntry,
   ProjectSummary,
@@ -112,6 +114,12 @@ export const api = {
   importBackup: (json: string) => invoke<BackupImportResult>("import_backup", { json }),
   /** Opens the Beamline data folder in the file manager; returns its path. */
   openDataDir: () => invoke<string>("open_data_dir"),
+
+  getMidiState: () => invoke<MidiState>("get_midi_state"),
+  /** Replaces the MIDI mapping and saves midi.json. */
+  setMidiConfig: (config: MidiConfig) => invoke<MidiState>("set_midi_config", { config }),
+  /** Replaces all mappings with the MPD218 suggestion. */
+  resetMidiPreset: () => invoke<MidiState>("reset_midi_preset"),
 };
 
 export function parseBinaryDmxFrame(buffer: ArrayBuffer): Map<number, Uint8Array> {

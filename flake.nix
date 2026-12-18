@@ -28,6 +28,7 @@
         pkgs:
         let
           libraries = with pkgs; [
+            alsa-lib
             at-spi2-atk
             atkmm
             cairo

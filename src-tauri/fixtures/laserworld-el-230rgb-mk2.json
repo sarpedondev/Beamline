@@ -52,7 +52,8 @@
           "role": "speed",
           "offset": 4,
           "segment": 0,
-          "defaultValue": 140
+          "defaultValue": 0,
+          "fixedValue": 0
         },
         {
           "name": "Pattern Speed",
@@ -66,8 +67,9 @@
           "role": "zoom",
           "offset": 6,
           "segment": 0,
-          "defaultValue": 75,
-          "inverted": true
+          "defaultValue": 0,
+          "inverted": true,
+          "fixedValue": 0
         },
         {
           "name": "Color",
@@ -159,5 +161,5 @@
     }
   ],
   "oflSource": "laserworld/el-400rgb-mk2-reference",
-  "notes": "230mW RGB (100mW R / 40mW G / 90mW B), max. 30° Scanwinkel, DIP 10 = OFF für DMX. Beamline nutzt nur statische Patterns (Ch 1 = 175); Ch 2 = 60 ergibt eine gerade Linie. Ch 8 Farb-Breakpoints stammen vom baugleichen EL-400RGB MK2 — am Gerät gegenprüfen."
+  "notes": "230mW RGB (100mW R / 40mW G / 90mW B), max. 30° Scanwinkel, DIP 10 = OFF für DMX. Beamline nutzt nur statische Patterns (Ch 1 = 175); Ch 2 = 60 ergibt eine gerade Linie. Ch 8 Farb-Breakpoints stammen vom baugleichen EL-400RGB MK2 — am Gerät gegenprüfen. Scan Speed (Ch 5) und Zoom (Ch 7) sind fest auf DMX 0 (am Gerät so gewählt)."
 }

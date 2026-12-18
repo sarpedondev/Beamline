@@ -52,6 +52,20 @@ const EFFECT_KIND_META: Record<
     defaultSize: 32,
     defaultSpread: 90,
   },
+  tiltSweep: {
+    label: "Hoch/Runter (Tilt)",
+    defaultName: "Hoch/Runter",
+    defaultSpeed: 0.25,
+    defaultSize: 15,
+    defaultSpread: 0,
+  },
+  panSweep: {
+    label: "Links/Rechts (Pan)",
+    defaultName: "Links/Rechts",
+    defaultSpeed: 0.25,
+    defaultSize: 30,
+    defaultSpread: 0,
+  },
   dimmerPulse: {
     label: "Dimmer Pulse",
     defaultName: "Dimmer Pulse",
@@ -335,12 +349,15 @@ export function EffectsPanel({
         )}
 
         {effects.map((fx) => {
-          const isMotion = fx.kind === "panTiltCircle" || fx.kind === "panTiltFigure8";
+          const isSweep = fx.kind === "tiltSweep" || fx.kind === "panSweep";
+          const isMotion =
+            fx.kind === "panTiltCircle" || fx.kind === "panTiltFigure8" || isSweep;
           const isStrobe = fx.kind === "strobe";
           const sizeMax = isMotion ? 90 : isStrobe ? 20 : 1;
-          const sizeStep = isMotion ? 1 : isStrobe ? 0.5 : 0.05;
+          // Sweeps also drive small lasers (a few degrees), so allow fine steps.
+          const sizeStep = isSweep ? 0.1 : isMotion ? 1 : isStrobe ? 0.5 : 0.05;
           const sizeLabel = isMotion
-            ? `${fx.size.toFixed(0)}°`
+            ? `${fx.size.toFixed(isSweep ? 1 : 0)}°`
             : isStrobe
               ? `${fx.size.toFixed(1)} Hz`
               : `${Math.round(fx.size * 100)}%`;

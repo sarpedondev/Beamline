@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, FileUp, Library, Pencil, Plus, Trash2 } from "lucide-react";
 import type {
   FixtureOrigin,
@@ -504,6 +504,27 @@ export function PatchPanel({
                   />
                 </label>
               </div>
+              <div className="space-y-1">
+                <span className="text-[10px] text-zinc-500">
+                  DMX-Grenzen (hart, z. B. Laser über dem Publikum halten)
+                </span>
+                <div className="grid grid-cols-2 gap-2">
+                  {selectedProfile.physical.panRangeDeg > 0 && (
+                    <DmxLimitField
+                      label="Pan / X"
+                      value={selected.panLimitDmx ?? null}
+                      onChange={(panLimitDmx) => updatePatch({ panLimitDmx })}
+                    />
+                  )}
+                  {selectedProfile.physical.tiltRangeDeg > 0 && (
+                    <DmxLimitField
+                      label="Tilt / Y"
+                      value={selected.tiltLimitDmx ?? null}
+                      onChange={(tiltLimitDmx) => updatePatch({ tiltLimitDmx })}
+                    />
+                  )}
+                </div>
+              </div>
               <p className="text-[10px] leading-relaxed text-zinc-500">
                 Invert und Offset gleichen nur die echte Lampe ab, die 3D-Ansicht bleibt gleich. So
                 einstellen, dass die echte Lampe genau das macht, was die 3D-Ansicht zeigt: falsche
@@ -531,5 +552,73 @@ export function PatchPanel({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * Min/max DMX window of a pan or tilt channel. Both empty = no limit; the
+ * value is saved when leaving the field.
+ */
+function DmxLimitField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: [number, number] | null;
+  onChange: (next: [number, number] | null) => void;
+}) {
+  const [min, setMin] = useState(value ? String(value[0]) : "");
+  const [max, setMax] = useState(value ? String(value[1]) : "");
+  useEffect(() => {
+    setMin(value ? String(value[0]) : "");
+    setMax(value ? String(value[1]) : "");
+  }, [value?.[0], value?.[1]]);
+
+  const commit = () => {
+    if (min.trim() === "" && max.trim() === "") {
+      if (value) onChange(null);
+      return;
+    }
+    const lo = Math.round(Number(min.trim() === "" ? 0 : min));
+    const hi = Math.round(Number(max.trim() === "" ? 255 : max));
+    if (!Number.isFinite(lo) || !Number.isFinite(hi)) {
+      setMin(value ? String(value[0]) : "");
+      setMax(value ? String(value[1]) : "");
+      return;
+    }
+    const a = Math.max(0, Math.min(255, Math.min(lo, hi)));
+    const b = Math.max(0, Math.min(255, Math.max(lo, hi)));
+    setMin(String(a));
+    setMax(String(b));
+    if (!value || value[0] !== a || value[1] !== b) onChange([a, b]);
+  };
+  const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+  };
+
+  return (
+    <label className="space-y-1">
+      <span className="text-[10px] text-zinc-500">{label}</span>
+      <div className="flex items-center gap-1">
+        <Input
+          inputMode="numeric"
+          placeholder="0"
+          value={min}
+          onChange={(e) => setMin(e.target.value)}
+          onBlur={commit}
+          onKeyDown={onKeyDown}
+        />
+        <span className="text-[10px] text-zinc-600">–</span>
+        <Input
+          inputMode="numeric"
+          placeholder="255"
+          value={max}
+          onChange={(e) => setMax(e.target.value)}
+          onBlur={commit}
+          onKeyDown={onKeyDown}
+        />
+      </div>
+    </label>
   );
 }

@@ -73,6 +73,14 @@ pub fn encode_fixture_to_dmx_with_options(
         }
         let fine_idx = ch.fine_offset.map(|f| base + f as usize).filter(|&i| i < 512);
 
+        if let Some(value) = ch.fixed_value {
+            universe_buf[coarse_idx] = value;
+            if let Some(f_idx) = fine_idx {
+                universe_buf[f_idx] = 0;
+            }
+            continue;
+        }
+
         match ch.role {
             ChannelRole::Pan => {
                 let half = (profile.physical.pan_range_deg * 0.5).max(1.0);
@@ -82,6 +90,7 @@ pub fn encode_fixture_to_dmx_with_options(
                 }
                 deg += patch.pan_offset_deg;
                 let norm = ((deg / half) * 0.5 + 0.5).clamp(0.0, 1.0);
+                let norm = limit_norm(norm, patch.pan_limit_dmx, fine_idx.is_some());
                 write_value(universe_buf, coarse_idx, fine_idx, norm);
             }
             ChannelRole::Tilt => {
@@ -92,6 +101,7 @@ pub fn encode_fixture_to_dmx_with_options(
                 }
                 deg += patch.tilt_offset_deg;
                 let norm = ((deg / half) * 0.5 + 0.5).clamp(0.0, 1.0);
+                let norm = limit_norm(norm, patch.tilt_limit_dmx, fine_idx.is_some());
                 write_value(universe_buf, coarse_idx, fine_idx, norm);
             }
             ChannelRole::Dimmer => {
@@ -359,6 +369,30 @@ pub fn decode_fixture_from_dmx(
     state
 }
 
+/// Keeps a normalized pan/tilt value inside a patch's DMX window (coarse
+/// bytes, inclusive; with a fine byte the whole coarse step is allowed).
+fn limit_norm(norm: f32, limit: Option<[u8; 2]>, sixteen_bit: bool) -> f32 {
+    let Some([a, b]) = limit else {
+        return norm;
+    };
+    let (lo, hi) = (f32::from(a.min(b)), f32::from(a.max(b)));
+    if sixteen_bit {
+        norm.clamp(lo * 256.0 / 65535.0, (hi * 256.0 + 255.0) / 65535.0)
+    } else {
+        norm.clamp(lo / 255.0, hi / 255.0)
+    }
+}
+
+/// Tilt angle (fixture state, degrees) that lands in the middle of the
+/// patch's tilt DMX window, if it has one.
+pub fn tilt_limit_center_deg(patch: &PatchEntry, profile: &FixtureProfile) -> Option<f32> {
+    let [a, b] = patch.tilt_limit_dmx?;
+    let norm = (f32::from(a) + f32::from(b)) * 0.5 / 255.0;
+    let half = (profile.physical.tilt_range_deg * 0.5).max(1.0);
+    let deg = (norm - 0.5) * 2.0 * half - patch.tilt_offset_deg;
+    Some(if patch.tilt_invert { -deg } else { deg })
+}
+
 fn write_value(buf: &mut [u8; 512], coarse_idx: usize, fine_idx: Option<usize>, norm: f32) {
     let clamped = norm.clamp(0.0, 1.0);
     if let Some(f_idx) = fine_idx {
@@ -506,10 +540,12 @@ mod tests {
         assert_eq!(dec_big.gobo, 64);
         assert!((dec_big.zoom - 1.0).abs() < 0.01);
 
+        // Scan speed (Ch 5) and zoom (Ch 7) are pinned to DMX 0 in the profile,
+        // whatever the state asks for.
         let small = AbstractFixtureState { zoom: 0.0, ..st };
         encode_fixture_to_dmx(&small, laser_patch, laser_prof, &mut buf);
-        assert_eq!(buf[laser_base + 6], 255); // 0% size -> DMX 255
-        assert!(decode_fixture_from_dmx(&buf, laser_patch, laser_prof).zoom.abs() < 0.01);
+        assert_eq!(buf[laser_base + 4], 0);
+        assert_eq!(buf[laser_base + 6], 0);
 
         let dark = AbstractFixtureState { dimmer: 0.0, shutter_open: false, ..st };
         encode_fixture_to_dmx(&dark, laser_patch, laser_prof, &mut buf);

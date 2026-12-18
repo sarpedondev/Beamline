@@ -25,6 +25,14 @@ pub struct PatchEntry {
     pub pan_offset_deg: f32,
     #[serde(default)]
     pub tilt_offset_deg: f32,
+    /// Hard DMX window [min, max] for the pan channel (coarse byte); nothing
+    /// (base position, effects, MIDI) can move the fixture outside it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pan_limit_dmx: Option<[u8; 2]>,
+    /// Hard DMX window [min, max] for the tilt channel, e.g. to keep a laser
+    /// above the audience.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tilt_limit_dmx: Option<[u8; 2]>,
     #[serde(default)]
     pub groups: Vec<String>,
 }

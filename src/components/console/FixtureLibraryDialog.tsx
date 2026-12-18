@@ -784,6 +784,27 @@ function ChannelRow({ channel: ch, segmentCount, onChange, onRemove }: ChannelRo
         </button>
       </div>
 
+      <label className="flex items-center gap-1.5 text-[10px] text-zinc-500">
+        Fester DMX-Wert
+        <Input
+          type="number"
+          min={0}
+          max={255}
+          placeholder="aus"
+          className="w-16"
+          value={ch.fixedValue ?? ""}
+          onChange={(e) =>
+            onChange((c) => {
+              const next = { ...c };
+              if (e.target.value === "") delete next.fixedValue;
+              else next.fixedValue = clampByte(Number(e.target.value) || 0);
+              return next;
+            })
+          }
+        />
+        <span className="text-zinc-600">wird immer gesendet, egal was die Show macht</span>
+      </label>
+
       {segmentCount > 1 && (
         <div className="grid grid-cols-6 gap-1.5">
           <NumberField

@@ -6,7 +6,9 @@ use tauri::ipc::Response;
 
 use crate::dmx::open_dmx::SerialPortSummary;
 use crate::dmx::output::OutputConfig;
-use crate::engine::{DmxTestConfig, EngineHandle, EngineSnapshot};
+use crate::engine::{DmxTestConfig, EngineHandle, EngineSnapshot, GroupUpdate};
+use crate::midi::config::{MidiConfig, mpd218_preset};
+use crate::midi::service::{MidiHandle, MidiStatus};
 use crate::model::backup::{self, BackupSource, build_backup, parse_backup, restore_backup};
 use crate::model::fixture::FixtureProfile;
 use crate::model::library::is_builtin;
@@ -212,42 +214,16 @@ pub fn apply_group_state(
 ) -> EngineSnapshot {
     {
         let mut guard = engine.data.lock().expect("engine mutex poisoned");
-        let target_ids: Vec<String> = guard
-            .project
-            .patch
-            .iter()
-            .filter(|p| {
-                target_groups.is_empty()
-                    || target_groups.iter().any(|g| p.groups.contains(g))
-            })
-            .map(|p| p.id.clone())
-            .collect();
-
-        for id in target_ids {
-            let state = guard
-                .base_states
-                .entry(id)
-                .or_insert_with(AbstractFixtureState::default);
-            if let Some(c) = color {
-                state.color = [
-                    c[0].clamp(0.0, 1.0),
-                    c[1].clamp(0.0, 1.0),
-                    c[2].clamp(0.0, 1.0),
-                ];
-            }
-            if let Some(d) = dimmer {
-                state.dimmer = d.clamp(0.0, 1.0);
-            }
-            if let Some(open) = shutter_open {
-                state.shutter_open = open;
-            }
-            if let Some(hz) = strobe_hz {
-                state.strobe_hz = hz.max(0.0);
-            }
-            if let Some(g) = gobo {
-                state.gobo = g;
-            }
-        }
+        guard.apply_group_state(
+            &target_groups,
+            GroupUpdate {
+                color,
+                dimmer,
+                shutter_open,
+                strobe_hz,
+                gobo,
+            },
+        );
     }
     engine.snapshot()
 }
@@ -588,10 +564,13 @@ pub fn export_project_file(engine: State<'_, EngineHandle>) -> Result<FileExport
     })
 }
 
-/// Writes a full backup (all projects, own fixture profiles, settings) into
-/// the Downloads folder and shows it in the file manager.
+/// Writes a full backup (all projects, own fixture profiles, settings, MIDI
+/// mapping) into the Downloads folder and shows it in the file manager.
 #[tauri::command]
-pub fn export_backup(engine: State<'_, EngineHandle>) -> Result<FileExportResult, String> {
+pub fn export_backup(
+    engine: State<'_, EngineHandle>,
+    midi: State<'_, MidiHandle>,
+) -> Result<FileExportResult, String> {
     let source = {
         let mut guard = engine.data.lock().expect("engine mutex poisoned");
         guard.sync_looks();
@@ -603,7 +582,8 @@ pub fn export_backup(engine: State<'_, EngineHandle>) -> Result<FileExportResult
     };
     // Disk work without the engine lock, so DMX keeps running smoothly.
     let dirs = Project::project_dirs(&source.active_dir);
-    let (backup, warnings) = build_backup(&source, &dirs);
+    let (mut backup, warnings) = build_backup(&source, &dirs);
+    backup.midi = Some(midi.shared.lock().expect("midi mutex poisoned").config.clone());
     let json = serde_json::to_string_pretty(&backup).map_err(|e| e.to_string())?;
     let stem = format!("beamline-backup-{}", backup::today_utc());
     let path = backup::write_export(&stem, &json)?;
@@ -636,10 +616,20 @@ pub struct BackupImportResult {
 #[tauri::command]
 pub fn import_backup(
     engine: State<'_, EngineHandle>,
+    midi: State<'_, MidiHandle>,
     json: String,
 ) -> Result<BackupImportResult, String> {
     let backup = parse_backup(&json)?;
     let mut warnings = Vec::new();
+    if let Some(mut config) = backup.midi.clone() {
+        config.normalize();
+        if let Err(err) = config.save_to(&MidiConfig::default_path()) {
+            warnings.push(err);
+        }
+        let mut guard = midi.shared.lock().expect("midi mutex poisoned");
+        guard.config = config;
+        guard.generation += 1;
+    }
     let (outcome, output_settings_applied) = {
         let mut guard = engine.data.lock().expect("engine mutex poisoned");
         let dirs = Project::project_dirs(&guard.project_dir);
@@ -687,4 +677,52 @@ pub fn open_data_dir() -> Result<String, String> {
     std::fs::create_dir_all(&root).map_err(|e| e.to_string())?;
     tauri_plugin_opener::open_path(&root, None::<&str>).map_err(|e| e.to_string())?;
     Ok(root.to_string_lossy().to_string())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MidiState {
+    pub config: MidiConfig,
+    pub status: MidiStatus,
+}
+
+fn midi_state(midi: &MidiHandle) -> MidiState {
+    let guard = midi.shared.lock().expect("midi mutex poisoned");
+    MidiState {
+        config: guard.config.clone(),
+        status: guard.status.clone(),
+    }
+}
+
+#[tauri::command]
+pub fn get_midi_state(midi: State<'_, MidiHandle>) -> MidiState {
+    midi_state(&midi)
+}
+
+/// Replaces all mappings with the MPD218 suggestion (port and on/off stay).
+#[tauri::command]
+pub fn reset_midi_preset(midi: State<'_, MidiHandle>) -> Result<MidiState, String> {
+    let mut config = midi.shared.lock().expect("midi mutex poisoned").config.clone();
+    config.mappings = mpd218_preset();
+    set_midi_config(midi, config)
+}
+
+/// Replaces the MIDI mapping (from the dialog or its JSON tab), saves
+/// `midi.json` and reconnects if the port or on/off switch changed.
+#[tauri::command]
+pub fn set_midi_config(
+    midi: State<'_, MidiHandle>,
+    mut config: MidiConfig,
+) -> Result<MidiState, String> {
+    config.normalize();
+    config.save_to(&MidiConfig::default_path())?;
+    {
+        let mut guard = midi.shared.lock().expect("midi mutex poisoned");
+        let reconnect = guard.config.enabled != config.enabled || guard.config.port != config.port;
+        guard.config = config;
+        if reconnect {
+            guard.generation += 1;
+        }
+    }
+    Ok(midi_state(&midi))
 }
