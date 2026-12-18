@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   AbstractFixtureState,
   BackupImportResult,
+  DmxTestConfig,
   EffectLayer,
   EngineSnapshot,
   FileExportResult,
@@ -28,6 +29,9 @@ export const api = {
   },
 
   setBlackout: (blackout: boolean) => invoke<EngineSnapshot>("set_blackout", { blackout }),
+  /** Panic switch: all DMX channels of all universes to 0. */
+  setMegaBlackout: (active: boolean) =>
+    invoke<EngineSnapshot>("set_mega_blackout", { active }),
   setGrandMaster: (value: number) => invoke<EngineSnapshot>("set_grand_master", { value }),
   setBpm: (bpm: number) => invoke<EngineSnapshot>("set_bpm", { bpm }),
   setMibConfig: (mib: MibConfig) => invoke<EngineSnapshot>("set_mib_config", { mib }),
@@ -83,6 +87,8 @@ export const api = {
   setOutputConfig: (config: OutputConfig) =>
     invoke<EngineSnapshot>("set_output_config", { config }),
   listSerialPorts: () => invoke<SerialPortSummary[]>("list_serial_ports"),
+  /** Sets the DMX tester's raw channel values; null switches the tester off. */
+  setDmxTest: (test: DmxTestConfig | null) => invoke<void>("set_dmx_test", { test }),
 
   saveProject: (directory?: string) =>
     invoke<EngineSnapshot>("save_project", { directory: directory ?? null }),

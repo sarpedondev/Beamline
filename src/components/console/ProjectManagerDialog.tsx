@@ -331,7 +331,7 @@ export function ProjectManagerDialog({
                   size="xs"
                   variant="ghost"
                   onClick={handleResetDefault}
-                  title="Aktuelles Projekt auf das 12-Fixture Standard-Rig zurücksetzen"
+                  title="Aktuelles Projekt auf das Standard-Rig (Party Rig, 11 Fixtures) zurücksetzen"
                 >
                   <RotateCcw className="h-3 w-3" />
                   Standard-Rig
@@ -455,7 +455,7 @@ export function ProjectManagerDialog({
                         : "bg-zinc-900 text-zinc-400 border border-zinc-800 hover:text-zinc-200"
                     }`}
                   >
-                    Standard-Rig (12 Fixtures)
+                    Standard-Rig (11 Fixtures)
                   </button>
                   <button
                     type="button"

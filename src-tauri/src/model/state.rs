@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
 
 /// Abstract lighting attributes for a single fixture (independent of DMX channel layout).
+/// Missing keys fall back to the defaults, so a hand-edited `looks.json` may be partial.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct AbstractFixtureState {
     /// Master intensity 0.0..=1.0
     pub dimmer: f32,

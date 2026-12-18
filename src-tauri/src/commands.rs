@@ -6,7 +6,7 @@ use tauri::ipc::Response;
 
 use crate::dmx::open_dmx::SerialPortSummary;
 use crate::dmx::output::OutputConfig;
-use crate::engine::{EngineHandle, EngineSnapshot};
+use crate::engine::{DmxTestConfig, EngineHandle, EngineSnapshot};
 use crate::model::backup::{self, BackupSource, build_backup, parse_backup, restore_backup};
 use crate::model::fixture::FixtureProfile;
 use crate::model::library::is_builtin;
@@ -35,6 +35,16 @@ pub fn set_blackout(engine: State<'_, EngineHandle>, blackout: bool) -> EngineSn
     {
         let mut guard = engine.data.lock().expect("engine mutex poisoned");
         guard.blackout = blackout;
+    }
+    engine.snapshot()
+}
+
+/// Panic switch: all DMX channels of all universes to 0.
+#[tauri::command]
+pub fn set_mega_blackout(engine: State<'_, EngineHandle>, active: bool) -> EngineSnapshot {
+    {
+        let mut guard = engine.data.lock().expect("engine mutex poisoned");
+        guard.mega_blackout = active;
     }
     engine.snapshot()
 }
@@ -340,6 +350,22 @@ pub fn set_output_config(engine: State<'_, EngineHandle>, config: OutputConfig) 
     engine.snapshot()
 }
 
+/// Sets (or with `None` clears) the DMX tester's raw channel values.
+#[tauri::command]
+pub fn set_dmx_test(
+    engine: State<'_, EngineHandle>,
+    test: Option<DmxTestConfig>,
+) -> Result<(), String> {
+    if let Some(t) = &test
+        && !(1..=512).contains(&t.start_address)
+    {
+        return Err("Startadresse muss zwischen 1 und 512 liegen.".to_string());
+    }
+    let mut guard = engine.data.lock().expect("engine mutex poisoned");
+    guard.dmx_test = test;
+    Ok(())
+}
+
 #[tauri::command]
 pub fn list_serial_ports() -> Vec<SerialPortSummary> {
     crate::dmx::open_dmx::list_serial_ports()
@@ -355,6 +381,7 @@ pub fn save_project(
         if let Some(dir) = directory.filter(|d| !d.trim().is_empty()) {
             guard.project_dir = PathBuf::from(dir);
         }
+        guard.sync_looks();
         guard
             .project
             .save_to_dir(&guard.project_dir)
@@ -413,6 +440,7 @@ pub fn create_project(
         let project = match template.as_str() {
             "empty" => Project::empty_stage(clean_name.clone()),
             "duplicate" => {
+                guard.sync_looks();
                 let mut dup = guard.project.clone();
                 dup.meta.name = clean_name.clone();
                 dup
@@ -442,6 +470,7 @@ pub fn rename_project(
     {
         let mut guard = engine.data.lock().expect("engine mutex poisoned");
         guard.project.meta.name = clean.to_string();
+        guard.sync_looks();
         guard
             .project
             .save_to_dir(&guard.project_dir)
@@ -474,7 +503,8 @@ pub fn delete_project(
 }
 
 fn active_bundle_json(engine: &EngineHandle) -> Result<String, String> {
-    let guard = engine.data.lock().expect("engine mutex poisoned");
+    let mut guard = engine.data.lock().expect("engine mutex poisoned");
+    guard.sync_looks();
     let custom_ids: Vec<String> = guard
         .library
         .custom_profiles()
@@ -563,7 +593,8 @@ pub fn export_project_file(engine: State<'_, EngineHandle>) -> Result<FileExport
 #[tauri::command]
 pub fn export_backup(engine: State<'_, EngineHandle>) -> Result<FileExportResult, String> {
     let source = {
-        let guard = engine.data.lock().expect("engine mutex poisoned");
+        let mut guard = engine.data.lock().expect("engine mutex poisoned");
+        guard.sync_looks();
         let settings = AppSettings {
             output: guard.output_config.clone(),
             ..AppSettings::load_from(&AppSettings::default_path())

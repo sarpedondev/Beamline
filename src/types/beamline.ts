@@ -209,6 +209,15 @@ export interface OutputConfig {
   universe: number;
 }
 
+/** Raw channel values of the DMX tester (overrides the show on those channels). */
+export interface DmxTestConfig {
+  universe: number;
+  /** 1-based DMX address of values[0]. */
+  startAddress: number;
+  values: number[];
+  blackoutOthers: boolean;
+}
+
 export interface SerialPortSummary {
   name: string;
   description: string;
@@ -261,6 +270,8 @@ export interface EngineSnapshot {
   baseStates: Record<string, AbstractFixtureState>;
   overrides: Record<string, FixtureOverride>;
   blackout: boolean;
+  /** Panic switch: every DMX channel of every universe is sent as 0. */
+  megaBlackout: boolean;
   grandMaster: number;
   activePhaseId: string | null;
   manualPausesEffects: boolean;

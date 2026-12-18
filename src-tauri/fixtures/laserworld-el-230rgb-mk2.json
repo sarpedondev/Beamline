@@ -31,7 +31,7 @@
           "role": "gobo",
           "offset": 1,
           "segment": 0,
-          "defaultValue": 24
+          "defaultValue": 60
         },
         {
           "name": "X-Axis Position",
@@ -159,5 +159,5 @@
     }
   ],
   "oflSource": "laserworld/el-400rgb-mk2-reference",
-  "notes": "230mW RGB (100mW R / 40mW G / 90mW B), max. 30° Scanwinkel, DIP 10 = OFF für DMX. Ch 8 Farb-Breakpoints stammen vom baugleichen EL-400RGB MK2 — am Gerät gegenprüfen."
+  "notes": "230mW RGB (100mW R / 40mW G / 90mW B), max. 30° Scanwinkel, DIP 10 = OFF für DMX. Beamline nutzt nur statische Patterns (Ch 1 = 175); Ch 2 = 60 ergibt eine gerade Linie. Ch 8 Farb-Breakpoints stammen vom baugleichen EL-400RGB MK2 — am Gerät gegenprüfen."
 }

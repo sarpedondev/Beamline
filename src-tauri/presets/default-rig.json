@@ -72,66 +72,39 @@
       "jumpThresholdDeg": 20.0,
       "leadTimeSec": 0.15000000596046448
     },
-    "name": "Beamline Rig",
+    "name": "Party Rig",
     "schemaVersion": 1
   },
   "patch": [
     {
       "address": 1,
-      "fixtureId": "eurolite-led-tmh-6",
+      "fixtureId": "vymaksras-led-par-oem",
       "groups": [
-        "moving-heads",
-        "tmh-6",
+        "pars",
+        "china-par",
         "truss"
       ],
-      "id": "tmh6-1",
-      "modeName": "13ch 16-bit",
-      "name": "TMH-6 L",
+      "id": "chinapar-1",
+      "modeName": "7ch RGB (A001 OEM)",
+      "name": "China Par 1",
       "panInvert": false,
       "panOffsetDeg": 0.0,
       "position": [
-        -2.5999999046325684,
-        4.199999809265137,
-        -1.7999999523162842
+        3.4,
+        4.2,
+        -1.8
       ],
       "rotation": [
-        180.0,
-        0.0,
-        0.0
+        155,
+        0,
+        0
       ],
       "tiltInvert": false,
       "tiltOffsetDeg": 0.0,
       "universe": 1
     },
     {
-      "address": 14,
-      "fixtureId": "eurolite-led-tmh-6",
-      "groups": [
-        "moving-heads",
-        "tmh-6",
-        "truss"
-      ],
-      "id": "tmh6-2",
-      "modeName": "13ch 16-bit",
-      "name": "TMH-6 R",
-      "panInvert": true,
-      "panOffsetDeg": 0.0,
-      "position": [
-        2.5999999046325684,
-        4.199999809265137,
-        -1.7999999523162842
-      ],
-      "rotation": [
-        180.0,
-        0.0,
-        0.0
-      ],
-      "tiltInvert": false,
-      "tiltOffsetDeg": 0.0,
-      "universe": 1
-    },
-    {
-      "address": 27,
+      "address": 21,
       "fixtureId": "purelight-muvy-spot-one",
       "groups": [
         "moving-heads",
@@ -139,26 +112,80 @@
         "truss"
       ],
       "id": "muvy-1",
-      "modeName": "12ch 16-bit (2022)",
-      "name": "MUVY Spot L",
-      "panInvert": false,
+      "modeName": "11ch 16-bit (2019)",
+      "name": "Muvy 1",
+      "panInvert": true,
       "panOffsetDeg": 0.0,
       "position": [
-        -1.100000023841858,
-        4.199999809265137,
-        -1.7999999523162842
+        2.4,
+        4.2,
+        -1.8
       ],
       "rotation": [
-        180.0,
-        0.0,
-        0.0
+        180,
+        0,
+        0
       ],
       "tiltInvert": false,
       "tiltOffsetDeg": 0.0,
       "universe": 1
     },
     {
-      "address": 39,
+      "address": 41,
+      "fixtureId": "vymaksras-led-par-oem",
+      "groups": [
+        "pars",
+        "china-par",
+        "truss"
+      ],
+      "id": "chinapar-2",
+      "modeName": "7ch RGB (A001 OEM)",
+      "name": "China Par 2",
+      "panInvert": false,
+      "panOffsetDeg": 0.0,
+      "position": [
+        1.4,
+        4.2,
+        -1.8
+      ],
+      "rotation": [
+        155,
+        0,
+        0
+      ],
+      "tiltInvert": false,
+      "tiltOffsetDeg": 0.0,
+      "universe": 1
+    },
+    {
+      "address": 61,
+      "fixtureId": "vymaksras-led-par-oem",
+      "groups": [
+        "pars",
+        "china-par",
+        "truss"
+      ],
+      "id": "chinapar-3",
+      "modeName": "7ch RGB (A001 OEM)",
+      "name": "China Par 3",
+      "panInvert": false,
+      "panOffsetDeg": 0.0,
+      "position": [
+        -1.4,
+        4.2,
+        -1.8
+      ],
+      "rotation": [
+        155,
+        0,
+        0
+      ],
+      "tiltInvert": false,
+      "tiltOffsetDeg": 0.0,
+      "universe": 1
+    },
+    {
+      "address": 81,
       "fixtureId": "purelight-muvy-spot-one",
       "groups": [
         "moving-heads",
@@ -166,26 +193,53 @@
         "truss"
       ],
       "id": "muvy-2",
-      "modeName": "12ch 16-bit (2022)",
-      "name": "MUVY Spot R",
-      "panInvert": true,
+      "modeName": "11ch 16-bit (2019)",
+      "name": "Muvy 2",
+      "panInvert": false,
       "panOffsetDeg": 0.0,
       "position": [
-        1.100000023841858,
-        4.199999809265137,
-        -1.7999999523162842
+        -2.4,
+        4.2,
+        -1.8
       ],
       "rotation": [
-        180.0,
-        0.0,
-        0.0
+        180,
+        0,
+        0
       ],
       "tiltInvert": false,
       "tiltOffsetDeg": 0.0,
       "universe": 1
     },
     {
-      "address": 51,
+      "address": 101,
+      "fixtureId": "vymaksras-led-par-oem",
+      "groups": [
+        "pars",
+        "china-par",
+        "truss"
+      ],
+      "id": "chinapar-4",
+      "modeName": "7ch RGB (A001 OEM)",
+      "name": "China Par 4",
+      "panInvert": false,
+      "panOffsetDeg": 0.0,
+      "position": [
+        -3.4,
+        4.2,
+        -1.8
+      ],
+      "rotation": [
+        155,
+        0,
+        0
+      ],
+      "tiltInvert": false,
+      "tiltOffsetDeg": 0.0,
+      "universe": 1
+    },
+    {
+      "address": 121,
       "fixtureId": "laserworld-el-230rgb-mk2",
       "groups": [
         "laser",
@@ -193,206 +247,126 @@
       ],
       "id": "laser-1",
       "modeName": "9ch DMX (MK2)",
-      "name": "EL-230RGB MK2",
+      "name": "Laser",
       "panInvert": false,
       "panOffsetDeg": 0.0,
       "position": [
         0.0,
-        4.179999828338623,
-        -1.7000000476837158
+        4.45,
+        -1.8
       ],
       "rotation": [
-        108.0,
-        0.0,
-        0.0
+        108,
+        0,
+        0
       ],
       "tiltInvert": false,
       "tiltOffsetDeg": 0.0,
       "universe": 1
     },
     {
-      "address": 60,
-      "fixtureId": "eurolite-led-bc-6",
-      "groups": [
-        "beam-effect",
-        "truss"
-      ],
-      "id": "bc6-1",
-      "modeName": "9ch DMX",
-      "name": "LED BC-6",
-      "panInvert": false,
-      "panOffsetDeg": 0.0,
-      "position": [
-        0.0,
-        4.460000038146973,
-        -1.7999999523162842
-      ],
-      "rotation": [
-        135.0,
-        0.0,
-        0.0
-      ],
-      "tiltInvert": false,
-      "tiltOffsetDeg": 0.0,
-      "universe": 1
-    },
-    {
-      "address": 69,
+      "address": 141,
       "fixtureId": "lightmaxx-led-nano-par-12x1w",
       "groups": [
         "pars",
         "nanopar",
-        "truss"
+        "floor"
       ],
       "id": "nanopar-1",
       "modeName": "8ch RGBW",
-      "name": "NANO PAR L",
+      "name": "Nano Par 1",
       "panInvert": false,
       "panOffsetDeg": 0.0,
       "position": [
-        -3.5,
-        4.199999809265137,
-        -1.7999999523162842
+        3.0,
+        0.14,
+        -2.6
       ],
       "rotation": [
-        155.0,
-        0.0,
-        -10.0
+        18,
+        0,
+        0
       ],
       "tiltInvert": false,
       "tiltOffsetDeg": 0.0,
       "universe": 1
     },
     {
-      "address": 77,
+      "address": 161,
+      "fixtureId": "eurolite-led-tmh-6",
+      "groups": [
+        "moving-heads",
+        "tmh-6",
+        "floor"
+      ],
+      "id": "tmh6-1",
+      "modeName": "13ch 16-bit",
+      "name": "TMH-6 1",
+      "panInvert": true,
+      "panOffsetDeg": 0.0,
+      "position": [
+        1.0,
+        0.0,
+        -2.6
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "tiltInvert": false,
+      "tiltOffsetDeg": 0.0,
+      "universe": 1
+    },
+    {
+      "address": 181,
+      "fixtureId": "eurolite-led-tmh-6",
+      "groups": [
+        "moving-heads",
+        "tmh-6",
+        "floor"
+      ],
+      "id": "tmh6-2",
+      "modeName": "13ch 16-bit",
+      "name": "TMH-6 2",
+      "panInvert": false,
+      "panOffsetDeg": 0.0,
+      "position": [
+        -1.0,
+        0.0,
+        -2.6
+      ],
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "tiltInvert": false,
+      "tiltOffsetDeg": 0.0,
+      "universe": 1
+    },
+    {
+      "address": 201,
       "fixtureId": "lightmaxx-led-nano-par-12x1w",
       "groups": [
         "pars",
         "nanopar",
-        "truss"
+        "floor"
       ],
       "id": "nanopar-2",
       "modeName": "8ch RGBW",
-      "name": "NANO PAR R",
+      "name": "Nano Par 2",
       "panInvert": false,
       "panOffsetDeg": 0.0,
       "position": [
-        3.5,
-        4.199999809265137,
-        -1.7999999523162842
+        -3.0,
+        0.14,
+        -2.6
       ],
       "rotation": [
-        155.0,
-        0.0,
-        10.0
-      ],
-      "tiltInvert": false,
-      "tiltOffsetDeg": 0.0,
-      "universe": 1
-    },
-    {
-      "address": 85,
-      "fixtureId": "vymaksras-led-par-oem",
-      "groups": [
-        "pars",
-        "vymaksras",
-        "floor"
-      ],
-      "id": "vymaksras-1",
-      "modeName": "7ch RGB (A001 OEM)",
-      "name": "Vymaksras 1",
-      "panInvert": false,
-      "panOffsetDeg": 0.0,
-      "position": [
-        -3.200000047683716,
-        0.14000000059604645,
-        -2.5
-      ],
-      "rotation": [
-        18.0,
-        0.0,
-        0.0
-      ],
-      "tiltInvert": false,
-      "tiltOffsetDeg": 0.0,
-      "universe": 1
-    },
-    {
-      "address": 92,
-      "fixtureId": "vymaksras-led-par-oem",
-      "groups": [
-        "pars",
-        "vymaksras",
-        "floor"
-      ],
-      "id": "vymaksras-2",
-      "modeName": "7ch RGB (A001 OEM)",
-      "name": "Vymaksras 2",
-      "panInvert": false,
-      "panOffsetDeg": 0.0,
-      "position": [
-        -1.100000023841858,
-        0.14000000059604645,
-        -2.5
-      ],
-      "rotation": [
-        18.0,
-        0.0,
-        0.0
-      ],
-      "tiltInvert": false,
-      "tiltOffsetDeg": 0.0,
-      "universe": 1
-    },
-    {
-      "address": 99,
-      "fixtureId": "vymaksras-led-par-oem",
-      "groups": [
-        "pars",
-        "vymaksras",
-        "floor"
-      ],
-      "id": "vymaksras-3",
-      "modeName": "7ch RGB (A001 OEM)",
-      "name": "Vymaksras 3",
-      "panInvert": false,
-      "panOffsetDeg": 0.0,
-      "position": [
-        1.100000023841858,
-        0.14000000059604645,
-        -2.5
-      ],
-      "rotation": [
-        18.0,
-        0.0,
-        0.0
-      ],
-      "tiltInvert": false,
-      "tiltOffsetDeg": 0.0,
-      "universe": 1
-    },
-    {
-      "address": 106,
-      "fixtureId": "vymaksras-led-par-oem",
-      "groups": [
-        "pars",
-        "vymaksras",
-        "floor"
-      ],
-      "id": "vymaksras-4",
-      "modeName": "7ch RGB (A001 OEM)",
-      "name": "Vymaksras 4",
-      "panInvert": false,
-      "panOffsetDeg": 0.0,
-      "position": [
-        3.200000047683716,
-        0.14000000059604645,
-        -2.5
-      ],
-      "rotation": [
-        18.0,
-        0.0,
-        0.0
+        18,
+        0,
+        0
       ],
       "tiltInvert": false,
       "tiltOffsetDeg": 0.0,

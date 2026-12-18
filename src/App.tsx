@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   Check,
+  OctagonX,
   Power,
   Radio,
   Save,
@@ -121,6 +122,12 @@ export function App() {
     api.setBlackout(!snap.blackout).then(setSnapshot).catch(console.error);
   }, []);
 
+  const toggleMegaBlackout = useCallback(() => {
+    const snap = snapshotRef.current;
+    if (!snap) return;
+    api.setMegaBlackout(!snap.megaBlackout).then(setSnapshot).catch(console.error);
+  }, []);
+
   const setFlash = useCallback(
     (key: "strobeFlash" | "blinderFlash" | "whiteFlash", active: boolean) => {
       const current = livePerfRef.current;
@@ -163,7 +170,7 @@ export function App() {
       .catch(console.error);
   }, []);
 
-  // Global console hotkeys: 1-8 Color Palettes, F1-F3 Momentary Flashes, F4 Laser Kill, F5 Freeze, Space/F8 Blackout
+  // Global console hotkeys: 1-8 Color Palettes, F1-F3 Momentary Flashes, F4 Laser Kill, F5 Freeze, Space/F8 Blackout, F9 MEGA Blackout
   useEffect(() => {
     const isTypingTarget = (target: EventTarget | null) => {
       const el = target as HTMLElement | null;
@@ -183,6 +190,12 @@ export function App() {
       if (e.code === "Space" || e.code === "F8") {
         e.preventDefault();
         if (!e.repeat) toggleBlackout();
+        return;
+      }
+
+      if (e.code === "F9") {
+        e.preventDefault();
+        if (!e.repeat) toggleMegaBlackout();
         return;
       }
 
@@ -240,7 +253,14 @@ export function App() {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", clearMomentaryFlashes);
     };
-  }, [toggleBlackout, setFlash, togglePerformance, clearMomentaryFlashes, applyPalette]);
+  }, [
+    toggleBlackout,
+    toggleMegaBlackout,
+    setFlash,
+    togglePerformance,
+    clearMomentaryFlashes,
+    applyPalette,
+  ]);
 
   const handleSaveProject = async () => {
     try {
@@ -385,8 +405,35 @@ export function App() {
             <Power className="h-3.5 w-3.5" />
             BLACKOUT
           </Button>
+
+          {/* MEGA Blackout: every channel 0 */}
+          <button
+            type="button"
+            onClick={toggleMegaBlackout}
+            title="MEGA BLACKOUT: alle DMX-Kanäle auf 0 (F9)"
+            className={`flex h-8 items-center gap-1.5 rounded-md border px-3 text-xs font-black tracking-wider transition-colors cursor-pointer ${
+              snapshot.megaBlackout
+                ? "animate-pulse border-red-400 bg-red-600 text-white shadow-[0_0_18px_rgba(239,68,68,0.6)]"
+                : "border-red-500/60 bg-red-950/60 text-red-300 hover:bg-red-900/70 hover:text-red-100"
+            }`}
+          >
+            <OctagonX className="h-4 w-4" />
+            MEGA BLACKOUT
+          </button>
         </div>
       </header>
+
+      {snapshot.megaBlackout && (
+        <button
+          type="button"
+          onClick={toggleMegaBlackout}
+          className="flex h-8 shrink-0 items-center justify-center gap-2 bg-red-600 text-xs font-bold tracking-wide text-white cursor-pointer hover:bg-red-500"
+        >
+          <OctagonX className="h-4 w-4" />
+          MEGA BLACKOUT AKTIV: alle DMX-Kanäle auf 0 (außer aktivem DMX-Tester). Klicken oder F9
+          zum Aufheben.
+        </button>
+      )}
 
       {/* Main Workspace */}
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -402,7 +449,7 @@ export function App() {
               onTransformPatch={(entry) => api.upsertPatchEntry(entry).then(setSnapshot)}
               onUpdateStage={(stage) => api.setStageConfig(stage).then(setSnapshot)}
               dmxRef={dmxRef}
-              blackout={snapshot.blackout}
+              blackout={snapshot.blackout || snapshot.megaBlackout}
               fps={snapshot.fps}
             />
           </div>
@@ -527,6 +574,9 @@ export function App() {
                   lastError={snapshot.lastOutputError}
                   projectDir={snapshot.projectDir}
                   onUpdateConfig={(cfg) => api.setOutputConfig(cfg).then(setSnapshot)}
+                  patch={snapshot.project.patch}
+                  fixtures={snapshot.project.fixtures}
+                  blackout={snapshot.blackout}
                 />
               </TabsContent>
             </div>
@@ -537,7 +587,7 @@ export function App() {
                 <Activity className="h-3 w-3 text-zinc-600" />
                 <span>{snapshot.project.patch.length} Fixtures</span>
               </div>
-              <span className="font-mono">1–8 · F1–F5 · Space</span>
+              <span className="font-mono">1–8 · F1–F5 · Space · F9</span>
             </div>
           </Tabs>
         </aside>

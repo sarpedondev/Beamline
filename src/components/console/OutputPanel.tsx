@@ -1,17 +1,27 @@
 import { Radio, RefreshCw } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api } from "../../lib/tauri";
-import type { OutputConfig, OutputProtocol, SerialPortSummary } from "../../types/beamline";
+import type {
+  FixtureProfile,
+  OutputConfig,
+  OutputProtocol,
+  PatchEntry,
+  SerialPortSummary,
+} from "../../types/beamline";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "../ui/select";
 import { Switch } from "../ui/switch";
+import { DmxTester } from "./DmxTester";
 
 interface OutputPanelProps {
   config: OutputConfig;
   lastError: string | null;
   projectDir: string;
   onUpdateConfig: (next: OutputConfig) => void;
+  patch: PatchEntry[];
+  fixtures: FixtureProfile[];
+  blackout: boolean;
 }
 
 export function OutputPanel({
@@ -19,6 +29,9 @@ export function OutputPanel({
   lastError,
   projectDir,
   onUpdateConfig,
+  patch,
+  fixtures,
+  blackout,
 }: OutputPanelProps) {
   const [serialPorts, setSerialPorts] = useState<SerialPortSummary[]>([]);
   const [scanning, setScanning] = useState(false);
@@ -193,6 +206,8 @@ export function OutputPanel({
           </p>
         )}
       </div>
+
+      <DmxTester patch={patch} fixtures={fixtures} blackout={blackout} />
 
       <div className="space-y-1 rounded-md border border-zinc-800/80 bg-zinc-900/40 p-3">
         <div className="text-[10px] font-medium uppercase tracking-wider text-zinc-500">

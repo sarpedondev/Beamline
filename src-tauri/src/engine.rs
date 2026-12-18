@@ -43,12 +43,35 @@ impl Default for MibTracker {
     }
 }
 
+/// Raw channel values from the DMX tester. They replace whatever the engine
+/// computed for `start_address ..` so unknown fixtures can be probed channel
+/// by channel, even during MEGA BLACKOUT. Blackout and laser kill still win.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DmxTestConfig {
+    #[serde(default = "default_test_universe")]
+    pub universe: u16,
+    /// 1-based DMX address of `values[0]`.
+    pub start_address: u16,
+    pub values: Vec<u8>,
+    /// Sends 0 on every other channel, so only the tested device reacts.
+    #[serde(default)]
+    pub blackout_others: bool,
+}
+
+fn default_test_universe() -> u16 {
+    1
+}
+
 pub struct EngineData {
     pub project: Project,
     pub project_dir: PathBuf,
     pub base_states: HashMap<String, AbstractFixtureState>,
     pub overrides: HashMap<String, FixtureOverride>,
     pub blackout: bool,
+    /// Panic switch: every channel of every universe is sent as 0 (show,
+    /// flashes, control channels). Only active DMX tester channels pass.
+    pub mega_blackout: bool,
     pub grand_master: f32,
     pub active_phase_id: Option<String>,
     pub manual_pauses_effects: bool,
@@ -60,6 +83,8 @@ pub struct EngineData {
     pub fps: f32,
     /// Shared fixture library; `project.fixtures` mirrors `library.profiles()`.
     pub library: FixtureLibrary,
+    /// Active DMX tester values (None = tester off).
+    pub dmx_test: Option<DmxTestConfig>,
     mib_trackers: HashMap<String, MibTracker>,
 }
 
@@ -71,11 +96,29 @@ impl EngineData {
         self.library.adopt_missing(&project.fixtures);
         project.fixtures = self.library.profiles();
         self.base_states = default_base_states(&project);
+        // Saved start looks win over the type-based defaults.
+        for (patch_id, look) in &project.looks {
+            if project.patch.iter().any(|p| &p.id == patch_id) {
+                self.base_states.insert(patch_id.clone(), *look);
+            }
+        }
         self.overrides.clear();
         self.mib_trackers.clear();
         self.active_phase_id = None;
         self.project = project;
         self.project_dir = project_dir;
+    }
+
+    /// Copies the current start looks into the project so they are saved
+    /// and exported with it. Call before saving, duplicating or exporting.
+    pub fn sync_looks(&mut self) {
+        let looks = self
+            .project
+            .patch
+            .iter()
+            .filter_map(|p| self.base_states.get(&p.id).map(|s| (p.id.clone(), *s)))
+            .collect();
+        self.project.looks = looks;
     }
 
     /// Re-syncs the active project after the fixture library changed.
@@ -92,6 +135,7 @@ pub struct EngineSnapshot {
     pub base_states: HashMap<String, AbstractFixtureState>,
     pub overrides: HashMap<String, FixtureOverride>,
     pub blackout: bool,
+    pub mega_blackout: bool,
     pub grand_master: f32,
     pub active_phase_id: Option<String>,
     pub manual_pauses_effects: bool,
@@ -129,6 +173,7 @@ impl EngineHandle {
             base_states: HashMap::new(),
             overrides: HashMap::new(),
             blackout: false,
+            mega_blackout: false,
             grand_master: 1.0,
             active_phase_id: None,
             manual_pauses_effects: true,
@@ -141,6 +186,7 @@ impl EngineHandle {
             beat: 0.0,
             fps: DMX_HZ as f32,
             library: FixtureLibrary::open(FixtureLibrary::default_dir()),
+            dmx_test: None,
             mib_trackers: HashMap::new(),
         };
         engine_data.activate_project(project, project_dir);
@@ -170,6 +216,7 @@ impl EngineHandle {
             base_states: guard.base_states.clone(),
             overrides: guard.overrides.clone(),
             blackout: guard.blackout,
+            mega_blackout: guard.mega_blackout,
             grand_master: guard.grand_master,
             active_phase_id: guard.active_phase_id.clone(),
             manual_pauses_effects: guard.manual_pauses_effects,
@@ -438,7 +485,66 @@ pub fn evaluate_frame(engine: &mut EngineData, dt: f32) -> BTreeMap<u16, [u8; 51
         encode_fixture_to_dmx_with_options(&state, patch, profile, buf, allow_auto_motion);
     }
 
+    // MEGA BLACKOUT: nothing but zeros leaves the console, except the DMX
+    // tester's channels on top, so single devices can be probed in the dark.
+    if engine.mega_blackout {
+        for buf in frames.values_mut() {
+            buf.fill(0);
+        }
+    }
+
+    if let Some(test) = &engine.dmx_test
+        && !blackout
+    {
+        apply_dmx_test(test, &patches, &fixtures, perf.laser_kill, &mut frames);
+    }
+
     frames
+}
+
+/// Writes the tester's raw values over the computed frame. With laser kill
+/// active, channels of laser fixtures are forced back to 0.
+fn apply_dmx_test(
+    test: &DmxTestConfig,
+    patches: &[PatchEntry],
+    fixtures: &[FixtureProfile],
+    laser_kill: bool,
+    frames: &mut BTreeMap<u16, [u8; 512]>,
+) {
+    let universe = test.universe.max(1);
+    if test.blackout_others {
+        for buf in frames.values_mut() {
+            buf.fill(0);
+        }
+    }
+    let buf = frames.entry(universe).or_insert([0u8; 512]);
+    let start = usize::from(test.start_address.max(1)) - 1;
+    for (i, &value) in test.values.iter().enumerate() {
+        if let Some(slot) = buf.get_mut(start + i) {
+            *slot = value;
+        }
+    }
+
+    if laser_kill {
+        for patch in patches.iter().filter(|p| p.universe.max(1) == universe) {
+            let Some(profile) = fixtures.iter().find(|f| f.id == patch.fixture_id) else {
+                continue;
+            };
+            let is_laser = profile.fixture_type == FixtureType::Laser
+                || patch.groups.iter().any(|g| g == "laser");
+            if !is_laser {
+                continue;
+            }
+            let Some(mode) = profile.modes.iter().find(|m| m.name == patch.mode_name) else {
+                continue;
+            };
+            let first = usize::from(patch.address.max(1)) - 1;
+            buf.iter_mut()
+                .skip(first)
+                .take(usize::from(mode.channel_count))
+                .for_each(|v| *v = 0);
+        }
+    }
 }
 
 fn apply_effect(state: &mut AbstractFixtureState, fx: &EffectLayer, beat: f64, norm_index: f32) {
@@ -552,7 +658,8 @@ pub fn default_base_states(project: &Project) -> HashMap<String, AbstractFixture
                 dimmer: 0.8,
                 color: [0.0, 1.0, 0.3],
                 zoom: 0.75,
-                gobo: 24,
+                // Static pattern 60 = straight line (picked on the real EL-230RGB MK2).
+                gobo: 60,
                 ..base
             },
             Some(FixtureType::BeamEffect) => AbstractFixtureState {
@@ -583,7 +690,7 @@ mod tests {
 
     #[test]
     fn engine_applies_effects_blackout_and_mib() {
-        let project = Project::default_mvp();
+        let project = Project::demo_rig();
         let patch_id = project.patch[0].id.clone();
         let mut base_states = HashMap::new();
         base_states.insert(patch_id.clone(), AbstractFixtureState::default());
@@ -594,6 +701,7 @@ mod tests {
             base_states,
             overrides: HashMap::new(),
             blackout: false,
+            mega_blackout: false,
             grand_master: 1.0,
             active_phase_id: None,
             manual_pauses_effects: false,
@@ -604,6 +712,7 @@ mod tests {
             beat: 0.0,
             fps: 44.0,
             library: FixtureLibrary::in_memory(),
+            dmx_test: None,
             mib_trackers: HashMap::new(),
         };
 
@@ -628,7 +737,7 @@ mod tests {
 
     #[test]
     fn manual_pause_stops_effects_and_hardware_auto_motion_and_laser_kill_wins() {
-        let mut project = Project::default_mvp();
+        let mut project = Project::demo_rig();
         // Enable an effect manually
         project.effects[0].enabled = true;
         let base_states = default_base_states(&project);
@@ -639,6 +748,7 @@ mod tests {
             base_states,
             overrides: HashMap::new(),
             blackout: false,
+            mega_blackout: false,
             grand_master: 1.0,
             active_phase_id: None,
             manual_pauses_effects: true,
@@ -649,6 +759,7 @@ mod tests {
             beat: 1.5,
             fps: 44.0,
             library: FixtureLibrary::in_memory(),
+            dmx_test: None,
             mib_trackers: HashMap::new(),
         };
 
@@ -658,10 +769,11 @@ mod tests {
         assert_eq!(frames_paused[&1][50], 175); // EL-230RGB Ch 1 = Static DMX
         assert_eq!(frames_paused[&1][66], 0); // BC-6 Ch 8 Motor = 0
 
-        // When a show phase is active, Laser goes Dynamic (220) and BC-6 Motor runs
+        // When a show phase is active the laser stays on its static pattern
+        // (dynamic patterns are never used) and the BC-6 motor runs
         data.active_phase_id = Some("phase-drop".to_string());
         let frames_active = evaluate_frame(&mut data, 0.023);
-        assert_eq!(frames_active[&1][50], 220);
+        assert_eq!(frames_active[&1][50], 175);
         assert!(frames_active[&1][66] > 0);
 
         // Laser Kill safety overrides even active drop + blinder flash
@@ -672,13 +784,17 @@ mod tests {
     }
 
     #[test]
-    fn activating_project_ignores_stale_builtin_copies() {
+    fn dmx_tester_overrides_channels_but_blackout_and_laser_kill_win() {
+        let project = Project::demo_rig();
+        let laser = project.patch.iter().find(|p| p.id == "laser-1").unwrap().clone();
+        let base_states = default_base_states(&project);
         let mut data = EngineData {
-            project: Project::default_mvp(),
+            project,
             project_dir: PathBuf::from("."),
-            base_states: HashMap::new(),
+            base_states,
             overrides: HashMap::new(),
             blackout: false,
+            mega_blackout: false,
             grand_master: 1.0,
             active_phase_id: None,
             manual_pauses_effects: true,
@@ -689,6 +805,91 @@ mod tests {
             beat: 0.0,
             fps: 44.0,
             library: FixtureLibrary::in_memory(),
+            dmx_test: None,
+            mib_trackers: HashMap::new(),
+        };
+        let untouched = evaluate_frame(&mut data, 0.023)[&1];
+
+        data.dmx_test = Some(DmxTestConfig {
+            universe: 1,
+            start_address: 1,
+            values: vec![10, 20, 30],
+            blackout_others: false,
+        });
+        let frame = evaluate_frame(&mut data, 0.023)[&1];
+        assert_eq!(&frame[0..3], &[10, 20, 30]);
+        assert_eq!(frame[200..], untouched[200..], "other channels keep engine output");
+
+        // Values past channel 512 are ignored instead of panicking.
+        data.dmx_test = Some(DmxTestConfig {
+            universe: 1,
+            start_address: 511,
+            values: vec![1, 2, 3, 4],
+            blackout_others: true,
+        });
+        let frame = evaluate_frame(&mut data, 0.023)[&1];
+        assert_eq!(&frame[510..512], &[1, 2]);
+        assert!(frame[..510].iter().all(|&v| v == 0), "blackout_others darkens the rest");
+
+        // Laser kill keeps the laser dark even if the tester writes to it.
+        let laser_base = usize::from(laser.address) - 1;
+        data.dmx_test = Some(DmxTestConfig {
+            universe: 1,
+            start_address: laser.address,
+            values: vec![200; 9],
+            blackout_others: false,
+        });
+        data.live_performance.laser_kill = true;
+        let frame = evaluate_frame(&mut data, 0.023)[&1];
+        assert!(frame[laser_base..laser_base + 9].iter().all(|&v| v == 0));
+        data.live_performance.laser_kill = false;
+
+        // MEGA BLACKOUT zeroes everything except the tester's channels.
+        data.mega_blackout = true;
+        let frame = evaluate_frame(&mut data, 0.023)[&1];
+        let tested = laser_base..laser_base + 9;
+        assert!(frame[tested.clone()].iter().all(|&v| v == 200));
+        assert!(
+            frame.iter().enumerate().all(|(i, &v)| tested.contains(&i) || v == 0),
+            "everything outside the tester window is 0"
+        );
+        data.dmx_test = None;
+        let frame = evaluate_frame(&mut data, 0.023)[&1];
+        assert!(frame.iter().all(|&v| v == 0), "without tester: all 0");
+        data.mega_blackout = false;
+
+        // Blackout wins over the tester.
+        data.blackout = true;
+        data.dmx_test = Some(DmxTestConfig {
+            universe: 1,
+            start_address: 1,
+            values: vec![255; 16],
+            blackout_others: false,
+        });
+        let frame = evaluate_frame(&mut data, 0.023)[&1];
+        assert_ne!(&frame[0..3], &[255, 255, 255]);
+    }
+
+    #[test]
+    fn activating_project_ignores_stale_builtin_copies() {
+        let mut data = EngineData {
+            project: Project::default_mvp(),
+            project_dir: PathBuf::from("."),
+            base_states: HashMap::new(),
+            overrides: HashMap::new(),
+            blackout: false,
+            mega_blackout: false,
+            grand_master: 1.0,
+            active_phase_id: None,
+            manual_pauses_effects: true,
+            live_performance: LivePerformanceState::default(),
+            output_config: OutputConfig::default(),
+            output_dirty: false,
+            last_output_error: None,
+            beat: 0.0,
+            fps: 44.0,
+            library: FixtureLibrary::in_memory(),
+            dmx_test: None,
             mib_trackers: HashMap::new(),
         };
 
@@ -716,6 +917,24 @@ mod tests {
         );
         assert!(data.project.fixtures.iter().any(|f| f.id == "acme-wash"));
         assert_eq!(data.base_states.len(), data.project.patch.len());
+
+        // Saved looks are applied on activation and written back by sync_looks.
+        let mut with_look = Project::default_mvp();
+        let id = with_look.patch[0].id.clone();
+        with_look.looks.insert(
+            id.clone(),
+            AbstractFixtureState { pan_deg: 33.0, ..AbstractFixtureState::default() },
+        );
+        with_look
+            .looks
+            .insert("gone".into(), AbstractFixtureState::default());
+        data.activate_project(with_look, PathBuf::from("."));
+        assert_eq!(data.base_states[&id].pan_deg, 33.0);
+        assert!(!data.base_states.contains_key("gone"));
+        data.base_states.get_mut(&id).unwrap().pan_deg = -12.0;
+        data.sync_looks();
+        assert_eq!(data.project.looks[&id].pan_deg, -12.0);
+        assert_eq!(data.project.looks.len(), data.project.patch.len());
     }
 
 }

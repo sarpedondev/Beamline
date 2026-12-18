@@ -122,11 +122,11 @@ pub fn encode_fixture_to_dmx_with_options(
                     encode_dimmer_strobe_combo(state.dimmer, state.shutter_open, state.strobe_hz, &spec);
             }
             ChannelRole::LaserMode => {
-                // Laserworld EL-230RGB MK2: 0..49 Laser Off, 150..199 Static DMX, 200..255 Dynamic DMX
+                // Laserworld EL-230RGB MK2: 0..49 Laser Off, 150..199 Static DMX, 200..255 Dynamic DMX.
+                // Always static: the built-in dynamic patterns looked bad on the
+                // real unit, the chosen static pattern (Ch 2) is used instead.
                 universe_buf[coarse_idx] = if !state.shutter_open || state.dimmer <= 0.02 {
                     0
-                } else if allow_auto_motion {
-                    220
                 } else {
                     175
                 };
@@ -443,7 +443,7 @@ mod tests {
 
     #[test]
     fn roundtrip_tmh6_inverted_dimmer_and_16bit_pan_tilt() {
-        let project = Project::default_mvp();
+        let project = Project::demo_rig();
         let patch = project.patch.iter().find(|p| p.id == "tmh6-1").unwrap();
         let profile = project.fixtures.iter().find(|f| f.id == patch.fixture_id).unwrap();
 
@@ -471,7 +471,7 @@ mod tests {
 
     #[test]
     fn encodes_bc6_dmx_mode_and_laserworld_blackout() {
-        let project = Project::default_mvp();
+        let project = Project::demo_rig();
 
         // Eurolite BC-6 must set Ch 1 (offset 0) = 224 (DMX mode) and scale RGB by dimmer
         let bc6_patch = project.patch.iter().find(|p| p.id == "bc6-1").unwrap();
@@ -492,14 +492,14 @@ mod tests {
         assert_eq!(buf[bc6_base], 224); // DMX mode active
         assert!((buf[bc6_base + 1] as i16 - 128).abs() <= 1); // Red scaled by 0.5 dimmer
 
-        // Laserworld EL-230RGB MK2: Ch 1 = 0 on blackout, 220 when active; Ch 2 = pattern (gobo);
+        // Laserworld EL-230RGB MK2: Ch 1 = 0 on blackout, 175 (static) when active; Ch 2 = pattern (gobo);
         // Ch 7 (offset 6) = inverted Zoom / Size (DMX 0 = max 30°, DMX 255 = min 8°)
         let laser_patch = project.patch.iter().find(|p| p.id == "laser-1").unwrap();
         let laser_prof = project.fixtures.iter().find(|f| f.id == laser_patch.fixture_id).unwrap();
         let laser_base = (laser_patch.address - 1) as usize;
         let big = AbstractFixtureState { zoom: 1.0, ..st };
         encode_fixture_to_dmx(&big, laser_patch, laser_prof, &mut buf);
-        assert_eq!(buf[laser_base], 220);
+        assert_eq!(buf[laser_base], 175);
         assert_eq!(buf[laser_base + 1], 64);
         assert_eq!(buf[laser_base + 6], 0); // 100% size -> DMX 0
         let dec_big = decode_fixture_from_dmx(&buf, laser_patch, laser_prof);
@@ -518,7 +518,7 @@ mod tests {
 
     #[test]
     fn pan_offset_applies_after_invert_for_calibrated_home() {
-        let project = Project::default_mvp();
+        let project = Project::demo_rig();
         let profile = project
             .fixtures
             .iter()

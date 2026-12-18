@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -8,11 +9,14 @@ use super::fixture::FixtureProfile;
 use super::fsutil::write_atomic;
 use super::library::builtin_fixtures;
 use super::patch::PatchEntry;
-use super::state::{EffectLayer, MibConfig, StageConfig};
+use super::state::{AbstractFixtureState, EffectLayer, MibConfig, StageConfig};
 
 pub const PROJECT_SCHEMA_VERSION: u32 = 1;
 
 const DEFAULT_RIG_JSON: &str = include_str!("../../presets/default-rig.json");
+/// The previous demo rig (incl. BC-6), kept as a stable fixture for tests.
+#[cfg(test)]
+const DEMO_RIG_JSON: &str = include_str!("../../presets/demo-rig.json");
 
 /// Pre-library projects kept a copy of every profile in this sub-folder.
 const LEGACY_FIXTURES_DIR: &str = "fixtures";
@@ -60,6 +64,13 @@ struct VersionedStage {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct VersionedLooks {
+    schema_version: u32,
+    looks: BTreeMap<String, AbstractFixtureState>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProjectSummary {
     pub id: String,
     pub name: String,
@@ -101,6 +112,10 @@ pub struct Project {
     pub stage: StageConfig,
     pub effects: Vec<EffectLayer>,
     pub shows: Vec<ShowPhase>,
+    /// Saved start look per patch id (pan/tilt, color, dimmer, zoom, pattern).
+    /// Patch entries without an entry get the type-based default look.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub looks: BTreeMap<String, AbstractFixtureState>,
 }
 
 impl Project {
@@ -109,6 +124,16 @@ impl Project {
     pub fn default_mvp() -> Self {
         let mut project: Project = serde_json::from_str(DEFAULT_RIG_JSON)
             .expect("bundled default-rig.json is a valid project");
+        project.fixtures = builtin_fixtures();
+        project
+    }
+
+    /// Test-only rig with every built-in fixture patched, independent of
+    /// whatever the shipped default rig looks like.
+    #[cfg(test)]
+    pub fn demo_rig() -> Self {
+        let mut project: Project =
+            serde_json::from_str(DEMO_RIG_JSON).expect("demo-rig.json is a valid project");
         project.fixtures = builtin_fixtures();
         project
     }
@@ -330,6 +355,14 @@ impl Project {
             },
         )?;
 
+        write_json(
+            &dir.join("looks.json"),
+            &VersionedLooks {
+                schema_version: PROJECT_SCHEMA_VERSION,
+                looks: self.looks.clone(),
+            },
+        )?;
+
         Ok(())
     }
 
@@ -357,6 +390,21 @@ impl Project {
         let effects: VersionedList<EffectLayer> = read_json(&dir.join("effects.json"))?;
         let shows: VersionedList<ShowPhase> = read_json(&dir.join("shows.json"))?;
 
+        // Optional (older projects have none); a broken file must not block
+        // loading the project, it only costs the saved start looks.
+        let looks_path = dir.join("looks.json");
+        let looks = if looks_path.is_file() {
+            match read_json::<VersionedLooks>(&looks_path) {
+                Ok(v) => v.looks,
+                Err(err) => {
+                    eprintln!("Beamline: ignoring {}: {err}", looks_path.display());
+                    BTreeMap::new()
+                }
+            }
+        } else {
+            BTreeMap::new()
+        };
+
         Ok(Self {
             meta,
             fixtures,
@@ -364,6 +412,7 @@ impl Project {
             stage: stage.stage,
             effects: effects.items,
             shows: shows.items,
+            looks,
         })
     }
 }
@@ -433,11 +482,13 @@ mod tests {
 
     #[test]
     fn default_rig_has_no_patch_conflicts_and_roundtrips() {
+        for project in [Project::default_mvp(), Project::demo_rig()] {
+            let conflicts = validate_patch(&project.patch, &project.fixtures);
+            assert!(conflicts.is_empty(), "Unexpected patch conflicts: {:?}", conflicts);
+        }
         let project = Project::default_mvp();
         assert_eq!(project.fixtures.len(), 6);
-        assert_eq!(project.patch.len(), 12);
-        let conflicts = validate_patch(&project.patch, &project.fixtures);
-        assert!(conflicts.is_empty(), "Unexpected patch conflicts: {:?}", conflicts);
+        assert_eq!(project.patch.len(), 11);
 
         let tmp = std::env::temp_dir().join(format!("beamline-test-{}", uuid::Uuid::new_v4()));
         project.save_to_dir(&tmp).unwrap();
@@ -445,7 +496,47 @@ mod tests {
         assert_eq!(loaded.meta.name, project.meta.name);
         assert!(loaded.fixtures.is_empty(), "profiles live in the library, not the project");
         assert!(!tmp.join(LEGACY_FIXTURES_DIR).exists());
-        assert_eq!(loaded.patch.len(), 12);
+        assert_eq!(loaded.patch.len(), 11);
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn looks_roundtrip_and_tolerate_missing_or_broken_files() {
+        let tmp = std::env::temp_dir().join(format!("beamline-test-{}", uuid::Uuid::new_v4()));
+        let mut project = Project::default_mvp();
+        let id = project.patch[1].id.clone();
+        project.looks.insert(
+            id.clone(),
+            AbstractFixtureState {
+                pan_deg: 42.0,
+                tilt_deg: -60.0,
+                ..AbstractFixtureState::default()
+            },
+        );
+        project.save_to_dir(&tmp).unwrap();
+        let loaded = Project::load_from_dir(&tmp).unwrap();
+        assert_eq!(loaded.looks[&id].pan_deg, 42.0);
+        assert_eq!(loaded.looks[&id].tilt_deg, -60.0);
+
+        // Hand-edited partial entry: missing keys use defaults.
+        fs::write(
+            tmp.join("looks.json"),
+            format!(r#"{{"schemaVersion":1,"looks":{{"{id}":{{"panDeg":10}}}}}}"#),
+        )
+        .unwrap();
+        let partial = Project::load_from_dir(&tmp).unwrap();
+        assert_eq!(partial.looks[&id].pan_deg, 10.0);
+        assert_eq!(partial.looks[&id].tilt_deg, AbstractFixtureState::default().tilt_deg);
+
+        // Broken or missing looks.json still loads the project.
+        fs::write(tmp.join("looks.json"), "{ kaputt").unwrap();
+        assert!(Project::load_from_dir(&tmp).unwrap().looks.is_empty());
+        fs::remove_file(tmp.join("looks.json")).unwrap();
+        assert!(Project::load_from_dir(&tmp).unwrap().looks.is_empty());
+
+        // Looks travel inside bundles.
+        let bundle = project.export_bundle_json(&[]).unwrap();
+        assert_eq!(Project::import_bundle_json(&bundle).unwrap().project.looks[&id].pan_deg, 42.0);
         let _ = fs::remove_dir_all(&tmp);
     }
 
@@ -478,13 +569,13 @@ mod tests {
         assert!(empty.patch.is_empty());
         assert_eq!(empty.fixtures.len(), 6);
 
-        let project = Project::default_mvp();
+        let project = Project::demo_rig();
         let custom = vec![project.fixtures[2].id.clone(), "not-patched".to_string()];
         let json = project.export_bundle_json(&custom).unwrap();
         let imported = Project::import_bundle_json(&json).unwrap();
         assert_eq!(imported.project.meta.name, project.meta.name);
         assert_eq!(imported.project.patch.len(), project.patch.len());
-        // Every built-in is patched in the default rig, so all six travel along.
+        // Every built-in is patched in the demo rig, so all six travel along.
         assert_eq!(imported.project.fixtures.len(), 6);
         assert_eq!(imported.custom_fixture_ids, vec![project.fixtures[2].id.clone()]);
 
@@ -497,7 +588,7 @@ mod tests {
         let raw = serde_json::to_string(&project).unwrap();
         let from_raw = Project::import_bundle_json(&raw).unwrap();
         assert!(from_raw.custom_fixture_ids.is_empty());
-        assert_eq!(from_raw.project.patch.len(), 12);
+        assert_eq!(from_raw.project.patch.len(), project.patch.len());
     }
 }
 
